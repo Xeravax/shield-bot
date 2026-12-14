@@ -33,6 +33,7 @@
 - `/patrol top [limit]` - Show top users by patrol time
 - `/patrol time [user]` - Check patrol time (own or others if staff)
 - `/patrol manage <action>` - Admin: wipe/adjust/pause/unpause patrol data
+- `/wrapped [year] [user]` - S.H.I.E.L.D. Wrapped: a slide-by-slide recap of your year (hours, rank, squads, partners, hosting, milestones, persona) with a shareable card. Viewing another member's Wrapped follows their member-card privacy setting.
 - `/patrol promotion check/suggest/check-all/resuggest-all/list-notifications/reset-user/block-suggest/unblock-suggest` - Promotion eligibility and notification actions
 
 ## Role Tracking Commands
