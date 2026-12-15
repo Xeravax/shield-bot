@@ -13,12 +13,18 @@ import {
 } from "./wrappedStats.js";
 
 const GOLD = 0xdfbd6b;
+const BERRY = 0xc8323c;
+export const WRAPPED_LOGO_ATTACHMENT = "shield-logo.png";
 
 export type WrappedSlideContext = {
   summary: WrappedSummary;
   displayName: string;
   avatarUrl: string | null;
   isSelf: boolean;
+  /** Holiday theme (snow, red accents, seasonal copy). */
+  festive?: boolean;
+  /** Attach public/shield-logo.png as WRAPPED_LOGO_ATTACHMENT to show it as the thumbnail. */
+  withLogo?: boolean;
   /** Resolve a role ID to a display name (falls back to a mention). */
   roleName: (roleId: string) => string;
 };
@@ -70,12 +76,19 @@ export function buildWrappedSlide(
 ): EmbedBuilder {
   const s = ctx.summary;
   const embed = new EmbedBuilder()
-    .setColor(GOLD)
+    .setColor(ctx.festive && index % 2 === 1 ? BERRY : GOLD)
     .setAuthor({
-      name: `S.H.I.E.L.D. Wrapped ${s.year}`,
+      name: `S.H.I.E.L.D. Wrapped ${s.year}${ctx.festive ? " 🎄" : ""}`,
       iconURL: ctx.avatarUrl ?? undefined,
     })
-    .setFooter({ text: `${index + 1} / ${total} · times in UTC` });
+    .setFooter({
+      text: ctx.festive
+        ? `❄️ Happy holidays from S.H.I.E.L.D. · ${index + 1} / ${total} · times in UTC`
+        : `${index + 1} / ${total} · times in UTC`,
+    });
+  if (ctx.withLogo) {
+    embed.setThumbnail(`attachment://${WRAPPED_LOGO_ATTACHMENT}`);
+  }
 
   switch (slide) {
     case "intro": {
@@ -93,6 +106,7 @@ export function buildWrappedSlide(
           `Another year protecting VRChat with S.H.I.E.L.D.\n\n` +
             `We went through the logs: every patrol minute, every squad, every operation. ` +
             `Here's how ${ctx.isSelf ? "your" : "their"} year looked.\n\n` +
+            (ctx.festive ? "🎁 The year's nearly wrapped, so let's unwrap yours.\n\n" : "") +
             "Press **Next** to begin the debrief. ▶",
         );
     }
@@ -219,9 +233,12 @@ export function buildWrappedSlide(
             (s.topPercent !== null ? ` · 🎖️ Top ${s.topPercent}%` : ""),
           "",
           ctx.isSelf
-            ? "Thank you for everything you did for S.H.I.E.L.D. this year. Press **Share** to show off your card."
+            ? "Thank you for everything you did for S.H.I.E.L.D. this year. Press **Share** to post your card, or **Web link** for the full interactive Wrapped."
             : `Thank them for their service.`,
         );
+        if (ctx.festive) {
+          lines.push("", `🎄 Happy holidays, Agent. Rest up, ${s.year + 1} needs you. ❄️`);
+        }
       }
       embed.setTitle(`${your(ctx)} patrol persona`).setDescription(lines.join("\n"));
       if (s.hasActivity) {embed.setImage("attachment://shield-wrapped.png");}
@@ -232,6 +249,7 @@ export function buildWrappedSlide(
 
 export const WRAPPED_NAV_PATTERN = /^wrapped:nav:(\d+):(\d+):(\d{4}):(\d+)$/;
 export const WRAPPED_SHARE_PATTERN = /^wrapped:share:(\d+):(\d{4})$/;
+export const WRAPPED_WEB_PATTERN = /^wrapped:web:(\d+):(\d{4})$/;
 
 export function buildWrappedButtons(
   viewerId: string,
@@ -273,6 +291,11 @@ export function buildWrappedButtons(
           .setLabel("Share")
           .setEmoji("📣")
           .setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+          .setCustomId(`wrapped:web:${targetId}:${year}`)
+          .setLabel("Web link")
+          .setEmoji("🌐")
+          .setStyle(ButtonStyle.Secondary),
       );
     }
   }

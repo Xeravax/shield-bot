@@ -1,7 +1,12 @@
 import { LeaveOfAbsenceStatus, PlannedEventStatus } from "../../generated/prisma/client.js";
-import { prisma } from "../../main.js";
+import { bot, prisma } from "../../main.js";
 import { eventTypeLabel, resolveEventType } from "../events/eventType.js";
-import { computeWrapped, type WrappedRaw, type WrappedSummary } from "./wrappedStats.js";
+import {
+  computeWrapped,
+  resolveSquadName,
+  type WrappedRaw,
+  type WrappedSummary,
+} from "./wrappedStats.js";
 
 const DAY_MS = 86_400_000;
 
@@ -156,7 +161,10 @@ export async function loadWrappedRaw(
     attendance: memberships.map((m) => ({
       eventId: m.squad.eventId,
       date: m.squad.event.date,
-      squadName: m.squad.name,
+      squadName: resolveSquadName(m.squad.name, (id) => {
+        const channel = bot.channels.cache.get(id);
+        return channel && "name" in channel ? channel.name : null;
+      }),
       isLead: m.isLead,
       isLate: m.isLate,
       hasLeft: m.hasLeft,

@@ -316,3 +316,26 @@ export function hourEquivalents(ms: number): string[] {
   if (shifts >= 1) {out.push(`**${shifts}** eight-hour shifts`);}
   return out;
 }
+
+const SNOWFLAKE_RE = /^\d{17,20}$/;
+
+/**
+ * Squads created by autofill are named after their voice channel ID.
+ * Turn those into the channel's name; keep hand-typed names as they are.
+ */
+export function resolveSquadName(
+  name: string,
+  channelName: (id: string) => string | null | undefined,
+): string {
+  const trimmed = name.trim();
+  if (!SNOWFLAKE_RE.test(trimmed)) {
+    return trimmed;
+  }
+  return channelName(trimmed)?.trim() || "Retired squad channel";
+}
+
+/** Holiday theming runs through December and the first week of January. */
+export function isFestiveSeason(now: Date = new Date()): boolean {
+  const month = now.getUTCMonth();
+  return month === 11 || (month === 0 && now.getUTCDate() <= 7);
+}

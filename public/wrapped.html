@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <!--WRAPPED_META-->
+    <link rel="icon" type="image/png" href="/wrapped/logo.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Courier+Prime&family=Figtree:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #090806;
+        --bg-2: #12100c;
+        --bg-3: #1a1610;
+        --line: #3a3226;
+        --gold: #dfbd6b;
+        --gold-2: #c9a24e;
+        --gold-dim: #8a7340;
+        --text: #f3ead6;
+        --muted: #b3a07e;
+        --ok: #9dcc8f;
+        --danger: #e07a6a;
+        --display: "Newsreader", "Times New Roman", serif;
+        --body: "Figtree", "Segoe UI", sans-serif;
+        --mono: "Courier Prime", "Courier New", ui-monospace, monospace;
+        --ease: cubic-bezier(0.22, 1, 0.36, 1);
+        --slide-ms: 7000ms;
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--body);
+        -webkit-font-smoothing: antialiased;
+        overflow: hidden;
+      }
+      body {
+        display: grid;
+        place-items: center;
+        background:
+          radial-gradient(60vmax 60vmax at 80% -10%, rgba(223, 189, 107, 0.14), transparent 60%),
+          radial-gradient(50vmax 50vmax at -10% 110%, rgba(138, 115, 64, 0.18), transparent 60%),
+          var(--bg);
+      }
+
+      /* Phone-shaped stage on desktop, full-bleed on mobile. */
+      .stage {
+        position: relative;
+        width: min(100vw, calc(100dvh * 9 / 16), 480px);
+        height: min(100dvh, 860px);
+        background: linear-gradient(170deg, var(--bg-3), var(--bg) 70%);
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        overflow: hidden;
+        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: manipulation;
+      }
+      @media (max-width: 520px) {
+        .stage { width: 100vw; height: 100dvh; border-radius: 0; border: 0; }
+      }
+
+      .grain {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        opacity: 0.07;
+        mix-blend-mode: overlay;
+        background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+        z-index: 5;
+      }
+      .glow {
+        position: absolute;
+        width: 140%;
+        aspect-ratio: 1;
+        left: -20%;
+        top: -60%;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(223, 189, 107, 0.2), transparent 60%);
+        transition: transform 1.2s var(--ease);
+        pointer-events: none;
+      }
+
+      /* Progress */
+      .progress {
+        position: absolute;
+        top: 14px;
+        left: 14px;
+        right: 14px;
+        display: flex;
+        gap: 4px;
+        z-index: 10;
+      }
+      .progress span {
+        flex: 1;
+        height: 3px;
+        border-radius: 2px;
+        background: rgba(243, 234, 214, 0.2);
+        overflow: hidden;
+      }
+      .progress span i {
+        display: block;
+        height: 100%;
+        width: 0;
+        background: var(--gold);
+      }
+      .progress span.done i { width: 100%; }
+      .progress span.active i { animation: fill var(--slide-ms) linear forwards; }
+      .paused .progress span.active i { animation-play-state: paused; }
+      @keyframes fill { from { width: 0; } to { width: 100%; } }
+
+      .topbar {
+        position: absolute;
+        top: 28px;
+        left: 18px;
+        right: 18px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        z-index: 10;
+        font-family: var(--mono);
+        font-size: 12px;
+        letter-spacing: 0.25em;
+        color: var(--gold);
+      }
+      .icon-btn {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        font: inherit;
+        letter-spacing: 0.1em;
+        cursor: pointer;
+        padding: 6px 8px;
+        border-radius: 6px;
+      }
+      .icon-btn:hover, .icon-btn:focus-visible { color: var(--text); outline: 1px solid var(--line); }
+
+      /* Slides */
+      .slide {
+        position: absolute;
+        inset: 0;
+        padding: 84px 30px 40px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 14px;
+        opacity: 0;
+        visibility: hidden;
+        transition: opacity 0.5s var(--ease), visibility 0s linear 0.5s;
+      }
+      .slide.active { opacity: 1; visibility: visible; transition: opacity 0.5s var(--ease); }
+      .slide > * { opacity: 0; transform: translateY(18px); }
+      .slide.active > * { animation: rise 0.8s var(--ease) forwards; }
+      .slide.active > *:nth-child(2) { animation-delay: 0.12s; }
+      .slide.active > *:nth-child(3) { animation-delay: 0.28s; }
+      .slide.active > *:nth-child(4) { animation-delay: 0.44s; }
+      .slide.active > *:nth-child(5) { animation-delay: 0.6s; }
+      .slide.active > *:nth-child(6) { animation-delay: 0.76s; }
+      .slide.active > *:nth-child(n+7) { animation-delay: 0.9s; }
+      @keyframes rise { to { opacity: 1; transform: none; } }
+
+      .eyebrow {
+        font-family: var(--mono);
+        font-size: 13px;
+        letter-spacing: 0.28em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .title {
+        font-family: var(--display);
+        font-weight: 700;
+        font-size: clamp(32px, 9vw, 42px);
+        line-height: 1.08;
+        margin: 0;
+      }
+      .huge {
+        font-family: var(--display);
+        font-weight: 700;
+        font-size: clamp(84px, 27vw, 128px);
+        line-height: 0.9;
+        color: var(--gold);
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+      }
+      .huge small { font-size: 0.4em; color: var(--gold-2); margin-left: 4px; }
+      .lede { font-size: 17px; line-height: 1.5; color: var(--text); margin: 0; }
+      .lede b, .list b { color: var(--gold); font-weight: 600; }
+      .muted { color: var(--muted); }
+      .list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; font-size: 16px; }
+      .list li { display: flex; gap: 12px; align-items: baseline; }
+      .list li::before { content: "▸"; color: var(--gold-dim); }
+      .chip {
+        align-self: flex-start;
+        font-family: var(--mono);
+        font-size: 13px;
+        letter-spacing: 0.08em;
+        padding: 6px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        color: var(--ok);
+        background: rgba(157, 204, 143, 0.08);
+      }
+      .chip.down { color: var(--muted); background: rgba(179, 160, 126, 0.08); }
+
+      .stamp {
+        align-self: flex-start;
+        font-family: var(--mono);
+        font-size: 14px;
+        letter-spacing: 0.3em;
+        color: var(--danger);
+        border: 2px solid var(--danger);
+        padding: 6px 12px;
+        transform: rotate(-6deg);
+      }
+      .slide.active > .stamp { animation: stamp 0.7s var(--ease) 0.9s forwards; transform: rotate(-6deg) scale(2.2); }
+      @keyframes stamp { to { opacity: 0.9; transform: rotate(-6deg) scale(1); } }
+
+      .avatar {
+        width: 96px;
+        height: 96px;
+        border-radius: 50%;
+        border: 2px solid var(--gold);
+        object-fit: cover;
+        box-shadow: 0 0 0 6px rgba(223, 189, 107, 0.12);
+        background: var(--bg-2);
+      }
+
+      .panel {
+        border: 1px solid var(--line);
+        background: rgba(18, 16, 12, 0.7);
+        border-radius: 14px;
+        padding: 16px 18px;
+      }
+      .panel .eyebrow { font-size: 11px; }
+      .panel .value { font-family: var(--display); font-size: 30px; font-weight: 700; margin-top: 4px; }
+      .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+      .bars {
+        display: grid;
+        grid-template-columns: repeat(12, 1fr);
+        align-items: end;
+        gap: 6px;
+        height: 200px;
+        padding-top: 18px;
+      }
+      .bar { display: flex; flex-direction: column; align-items: center; gap: 8px; height: 100%; justify-content: flex-end; }
+      .bar i {
+        display: block;
+        width: 100%;
+        border-radius: 5px 5px 2px 2px;
+        background: var(--gold-dim);
+        height: 0;
+        transition: height 1.1s var(--ease);
+      }
+      .bar.best i { background: var(--gold); box-shadow: 0 0 18px rgba(223, 189, 107, 0.45); }
+      .bar.zero i { background: var(--line); }
+      .bar span { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+      .bar.best span { color: var(--gold); }
+
+      .persona {
+        font-family: var(--display);
+        font-weight: 700;
+        font-size: clamp(44px, 13vw, 60px);
+        line-height: 1;
+        background: linear-gradient(100deg, var(--gold-2), #fff3cf 45%, var(--gold) 60%, var(--gold-2));
+        background-size: 250% 100%;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .slide.active > .persona { animation: rise 0.8s var(--ease) 0.12s forwards, shine 3.5s linear 1s infinite; }
+      @keyframes shine { to { background-position: -250% 0; } }
+
+      .card-img {
+        width: 100%;
+        border-radius: 14px;
+        border: 1px solid var(--line);
+        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+        background: var(--bg-2);
+        aspect-ratio: 1080 / 1350;
+        object-fit: cover;
+        max-height: 52dvh;
+        width: auto;
+        align-self: center;
+      }
+      .actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; position: relative; z-index: 20; }
+      .btn {
+        appearance: none;
+        border: 1px solid var(--gold-dim);
+        background: transparent;
+        color: var(--text);
+        font: 600 14px var(--body);
+        padding: 11px 16px;
+        border-radius: 10px;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      .btn.primary { background: var(--gold); border-color: var(--gold); color: #1a1408; }
+      .btn:hover { filter: brightness(1.1); }
+      .btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+      /* Tap zones */
+      .tap { position: absolute; top: 60px; bottom: 0; z-index: 8; cursor: pointer; }
+      .tap.prev { left: 0; width: 32%; }
+      .tap.next { right: 0; width: 68%; }
+      .final .tap { display: none; }
+
+      .hint {
+        position: absolute;
+        bottom: 14px;
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-family: var(--mono);
+        font-size: 11px;
+        letter-spacing: 0.2em;
+        color: var(--gold-dim);
+        z-index: 9;
+        pointer-events: none;
+      }
+
+      .center { text-align: center; align-items: center; }
+      .state { padding: 40px; text-align: center; display: grid; gap: 12px; place-items: center; height: 100%; align-content: center; }
+      .spinner {
+        width: 34px; height: 34px; border-radius: 50%;
+        border: 2px solid var(--line); border-top-color: var(--gold);
+        animation: spin 0.9s linear infinite;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .toast {
+        position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%) translateY(20px);
+        background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px;
+        font-size: 13px; font-weight: 600; opacity: 0; transition: 0.3s var(--ease); z-index: 30; pointer-events: none;
+      }
+      .toast.show { opacity: 1; transform: translateX(-50%); }
+
+      /* Logo */
+      .brand { display: inline-flex; align-items: center; gap: 8px; }
+      .brand img { width: 22px; height: 22px; object-fit: contain; }
+      .badge {
+        width: 128px;
+        height: 128px;
+        object-fit: contain;
+        filter: drop-shadow(0 10px 24px rgba(223, 189, 107, 0.28));
+      }
+      .slide.active > .badge { animation: rise 0.8s var(--ease) forwards, float 5s ease-in-out 1s infinite; }
+      @keyframes float { 50% { transform: translateY(-6px) rotate(-1.5deg); } }
+      .intro-row { display: flex; align-items: center; gap: 18px; }
+      .intro-row .avatar { width: 72px; height: 72px; }
+      .watermark {
+        position: absolute; right: -60px; bottom: -40px; width: 300px; opacity: 0.05;
+        pointer-events: none; z-index: 0;
+      }
+      .slide > .watermark, .slide.active > .watermark { animation: none; opacity: 0.05; transform: rotate(-12deg); }
+
+      /* Festive */
+      :root { --berry: #c8323c; --holly: #2f6b3f; }
+      .festive .stage, body.festive .stage { border-color: rgba(200, 50, 60, 0.45); }
+      body.festive {
+        background:
+          radial-gradient(60vmax 60vmax at 80% -10%, rgba(223, 189, 107, 0.14), transparent 60%),
+          radial-gradient(50vmax 50vmax at -10% 110%, rgba(200, 50, 60, 0.16), transparent 60%),
+          var(--bg);
+      }
+      body.festive .progress span i { background: linear-gradient(90deg, var(--gold), var(--berry)); }
+      .festive-tag {
+        align-self: flex-start;
+        font-family: var(--mono);
+        font-size: 12px;
+        letter-spacing: 0.24em;
+        color: var(--berry);
+        border: 1px dashed rgba(200, 50, 60, 0.6);
+        padding: 5px 10px;
+        border-radius: 999px;
+      }
+      .snow { position: absolute; inset: 0; pointer-events: none; z-index: 4; overflow: hidden; }
+      .snow i {
+        position: absolute;
+        top: -12px;
+        border-radius: 50%;
+        background: #fff;
+        animation: snowfall linear infinite;
+      }
+      @keyframes snowfall {
+        to { transform: translate3d(var(--drift), 900px, 0); }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .snow { display: none; }
+        .slide > *, .slide.active > * { animation: none !important; opacity: 1; transform: none; }
+        .bar i { transition: none; }
+        .progress span.active i { animation: none; width: 100%; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="stage" id="stage" aria-live="polite">
+      <div class="glow" id="glow"></div>
+      <div class="grain"></div>
+      <div class="state" id="state"><div class="spinner" aria-hidden="true"></div><div class="eyebrow">Decrypting file…</div></div>
+    </main>
+    <script>
+      (() => {
+        "use strict";
+        const stage = document.getElementById("stage");
+        const glow = document.getElementById("glow");
+        const token = new URLSearchParams(location.search).get("t") || "";
+        const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const MONTHS = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
+
+        /** Tiny DOM helper. Text is always set via textContent (no HTML injection). */
+        function h(tag, attrs, ...children) {
+          const el = document.createElement(tag);
+          for (const [k, v] of Object.entries(attrs || {})) {
+            if (v === null || v === undefined || v === false) continue;
+            if (k === "class") el.className = v;
+            else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+            else if (k === "style") el.style.cssText = v;
+            else el.setAttribute(k, v);
+          }
+          for (const c of children.flat()) {
+            if (c === null || c === undefined || c === false) continue;
+            el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+          }
+          return el;
+        }
+        const b = (t) => h("b", null, t);
+        const fmt = (n) => Number(n).toLocaleString("en-US");
+        const plural = (n, w, p) => `${fmt(n)} ${n === 1 ? w : p || w + "s"}`;
+
+        function showState(title, detail) {
+          const state = document.getElementById("state");
+          state.replaceChildren(
+            h("div", { class: "eyebrow" }, "S.H.I.E.L.D. Wrapped"),
+            h("h1", { class: "title" }, title),
+            h("p", { class: "lede muted" }, detail),
+          );
+        }
+
+        function countUp(el, target, decimals, suffix) {
+          const finalText = (decimals ? target.toFixed(decimals) : fmt(Math.round(target))) ;
+          if (reduceMotion) { el.firstChild.textContent = finalText; return; }
+          const start = performance.now();
+          const dur = 1600;
+          const tick = (now) => {
+            const p = Math.min(1, (now - start) / dur);
+            const eased = 1 - Math.pow(1 - p, 3);
+            const v = target * eased;
+            el.firstChild.textContent = decimals ? v.toFixed(decimals) : fmt(Math.round(v));
+            if (p < 1) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }
+
+        function hugeNumber(value, suffix, decimals) {
+          const el = h("div", { class: "huge" }, "0", suffix ? h("small", null, suffix) : null);
+          el.dataset.count = String(value);
+          el.dataset.decimals = String(decimals || 0);
+          return el;
+        }
+
+        function buildSlides(v) {
+          const slides = [];
+          const add = (key, ...children) => slides.push({ key, el: h("section", { class: "slide" }, ...children) });
+
+          // Intro
+          add("intro",
+            h("img", { class: "badge", src: "/wrapped/logo.png", alt: "S.H.I.E.L.D. badge" }),
+            h("div", { class: "eyebrow" }, `File ${v.year} · ${v.org}`),
+            h("div", { class: "intro-row" },
+              v.agent.avatarUrl ? h("img", { class: "avatar", src: v.agent.avatarUrl, alt: "", referrerpolicy: "no-referrer" }) : null,
+              h("h1", { class: "title" }, `Agent ${v.agent.name}`)),
+            h("p", { class: "lede" }, v.hasActivity
+              ? `Your ${v.year} with S.H.I.E.L.D. has been declassified. Every patrol minute, every squad, every operation.`
+              : `There's not much in the ${v.year} file yet. Next year is a fresh mission.`),
+            v.festive && v.hasActivity ? h("p", { class: "lede muted" }, "The year's nearly wrapped, so let's unwrap yours. 🎁") : null,
+            h("div", { class: "stamp" }, "DECLASSIFIED"),
+          );
+
+          if (v.hasActivity && v.hours.total > 0) {
+            const yoy = v.hours.yoyPercent;
+            add("hours",
+              h("div", { class: "eyebrow" }, "Hours on patrol"),
+              hugeNumber(v.hours.total, "h", v.hours.total < 100 ? 1 : 0),
+              h("p", { class: "lede" }, "That's time spent keeping VRChat a little safer."),
+              v.hours.equivalents.length ? h("ul", { class: "list" }, v.hours.equivalents.map((e) => h("li", null, e))) : null,
+              yoy === null ? null : h("div", { class: "chip" + (yoy < 0 ? " down" : "") },
+                yoy >= 0 ? `▲ ${yoy}% vs ${v.year - 1}` : `▼ ${Math.abs(yoy)}% vs ${v.year - 1}`),
+            );
+
+            const max = Math.max(...v.hours.monthly, 0);
+            const best = max > 0 ? v.hours.monthly.indexOf(max) : -1;
+            add("months",
+              h("div", { class: "eyebrow" }, "Month by month"),
+              h("h2", { class: "title" }, v.hours.bestMonth ? `${v.hours.bestMonth} was your month.` : "Your year in patrols."),
+              h("div", { class: "bars", role: "img", "aria-label": `Monthly patrol hours. Peak: ${v.hours.bestMonth || "none"}` },
+                v.hours.monthly.map((hrs, i) => {
+                  const bar = h("div", { class: "bar" + (i === best ? " best" : "") + (hrs === 0 ? " zero" : ""), title: `${hrs}h` },
+                    h("i", null), h("span", null, MONTHS[i]));
+                  bar.dataset.pct = String(max > 0 ? Math.max(hrs > 0 ? 4 : 1.5, (hrs / max) * 100) : 1.5);
+                  return bar;
+                })),
+              h("p", { class: "lede" },
+                v.hours.bestMonthLabel ? ["Peak: ", b(v.hours.bestMonthLabel), ` in ${v.hours.bestMonth}. `] : null,
+                "Active ", b(plural(v.hours.activeMonths, "month")), ", with a streak of ", b(plural(v.hours.longestStreak, "month")), " in a row."),
+            );
+          }
+
+          if (v.rank) {
+            const r = v.rank;
+            const tier = r.position === 1 ? "Nobody logged more hours. Legendary."
+              : r.position <= 3 ? "A podium finish."
+              : r.topPercent <= 10 ? "Among the most dedicated agents in the organization."
+              : "Every hour moved you up the board.";
+            add("rank",
+              h("div", { class: "eyebrow" }, "Leaderboard"),
+              h("div", { class: "eyebrow", style: "color:var(--gold);letter-spacing:.2em" }, "You were in the"),
+              hugeNumber(r.topPercent, "%", 0),
+              h("p", { class: "lede" }, "Ranked ", b(`#${fmt(r.position)}`), " of ", b(plural(r.of, "agent")), ` who patrolled in ${v.year}.`),
+              h("p", { class: "lede muted" }, tier),
+            );
+          }
+
+          const e = v.events;
+          if (e.attended > 0) {
+            add("events",
+              h("div", { class: "eyebrow" }, "Operations"),
+              hugeNumber(e.attended, "", 0),
+              h("p", { class: "lede" }, `${e.attended === 1 ? "operation" : "operations"} answered.`),
+              h("div", { class: "grid2" },
+                e.favoriteSquad ? h("div", { class: "panel" }, h("div", { class: "eyebrow" }, "Favourite squad"), h("div", { class: "value" }, e.favoriteSquad.name)) : null,
+                e.leads > 0 ? h("div", { class: "panel" }, h("div", { class: "eyebrow" }, "Times leading"), h("div", { class: "value" }, fmt(e.leads))) : null,
+                e.onTimePercent !== null ? h("div", { class: "panel" }, h("div", { class: "eyebrow" }, "On time"), h("div", { class: "value" }, `${e.onTimePercent}%`)) : null,
+                e.distinctSquads > 1 ? h("div", { class: "panel" }, h("div", { class: "eyebrow" }, "Squads served"), h("div", { class: "value" }, fmt(e.distinctSquads))) : null,
+              ),
+              e.busiestMonth ? h("p", { class: "lede muted" }, `Busiest month: ${e.busiestMonth}.`) : null,
+              e.partnerCount > 0 ? h("p", { class: "lede muted" }, "Nobody patrols alone, and your regular partners know who they are.") : null,
+            );
+          }
+
+          const ho = v.hosting;
+          const plannedTotal = ho.planned.reduce((a, x) => a + x.count, 0);
+          if (ho.hosted + ho.cohosted + ho.staffed + plannedTotal > 0) {
+            add("hosting",
+              h("div", { class: "eyebrow" }, "Behind the scenes"),
+              h("h2", { class: "title" }, "You didn't just show up. You made it happen."),
+              h("ul", { class: "list" },
+                ho.hosted > 0 ? h("li", null, "Hosted ", b(plural(ho.hosted, "operation"))) : null,
+                ho.cohosted > 0 ? h("li", null, "Co-hosted ", b(plural(ho.cohosted, "event"))) : null,
+                ho.staffed > 0 ? h("li", null, "Staffed ", b(plural(ho.staffed, "operation"))) : null,
+                ...ho.planned.map((p) => h("li", null, `${p.label}: `, b(plural(p.count, "event")), " scheduled")),
+              ),
+            );
+          }
+
+          const m = v.milestones;
+          if (m.ranks.length > 0 || m.yearsOnLogs) {
+            add("milestones",
+              h("div", { class: "eyebrow" }, "Milestones"),
+              h("h2", { class: "title" }, m.ranks.length ? "Moving up." : "Still here, still serving."),
+              m.ranks.length ? h("ul", { class: "list" }, m.ranks.map((r) => h("li", null, "Earned ", b(r)))) : null,
+              m.yearsOnLogs ? h("p", { class: "lede" }, "On the patrol logs for ", b(plural(m.yearsOnLogs, "year")), ".") : null,
+            );
+          }
+
+          add("persona",
+            h("div", { class: "eyebrow" }, "Your patrol persona"),
+            h("div", { class: "persona" }, v.persona.title),
+            h("p", { class: "lede" }, v.persona.blurb),
+            h("img", { class: "watermark", src: "/wrapped/logo.png", alt: "" }),
+          );
+
+          if (v.hasActivity) {
+            const cardUrl = `/api/wrapped/card.png?t=${encodeURIComponent(token)}`;
+            add("summary",
+              h("div", { class: "eyebrow center", style: "text-align:center" }, `${v.agent.name} · ${v.year}`),
+              v.festive ? h("div", { class: "festive-tag", style: "align-self:center" }, `HAPPY HOLIDAYS · SEE YOU IN ${v.year + 1}`) : null,
+              h("img", { class: "card-img", src: cardUrl, alt: `${v.agent.name}'s S.H.I.E.L.D. Wrapped ${v.year} card` }),
+              h("div", { class: "actions" },
+                h("a", { class: "btn primary", href: cardUrl + "&download=1", download: `shield-wrapped-${v.year}.png` }, "Download card"),
+                h("button", { class: "btn", type: "button", onclick: copyLink }, "Copy link"),
+                h("button", { class: "btn", type: "button", onclick: () => go(0) }, "Replay"),
+              ),
+            );
+          }
+          return slides;
+        }
+
+        async function copyLink() {
+          try {
+            await navigator.clipboard.writeText(location.href);
+            toast("Link copied");
+          } catch {
+            toast("Copy the address bar to share");
+          }
+        }
+
+        let toastTimer;
+        function toast(text) {
+          let el = document.getElementById("toast");
+          if (!el) { el = h("div", { class: "toast", id: "toast", role: "status" }); stage.append(el); }
+          el.textContent = text;
+          el.classList.add("show");
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => el.classList.remove("show"), 1800);
+        }
+
+        // ---- Story player ----
+        let slides = [];
+        let index = 0;
+        let timer = null;
+        let remaining = 0;
+        let startedAt = 0;
+        let paused = false;
+        const SLIDE_MS = 7000;
+        let bars;
+
+        function animateSlide(el) {
+          el.querySelectorAll("[data-count]").forEach((n) =>
+            countUp(n, Number(n.dataset.count), Number(n.dataset.decimals)));
+          el.querySelectorAll(".bar").forEach((bar, i) => {
+            const inner = bar.querySelector("i");
+            inner.style.height = "0";
+            inner.style.transitionDelay = `${0.35 + i * 0.05}s`;
+            requestAnimationFrame(() => requestAnimationFrame(() => { inner.style.height = bar.dataset.pct + "%"; }));
+          });
+        }
+
+        function schedule(ms) {
+          clearTimeout(timer);
+          remaining = ms;
+          startedAt = performance.now();
+          if (!paused && index < slides.length - 1) timer = setTimeout(() => go(index + 1), ms);
+        }
+
+        function go(next) {
+          if (next < 0 || next >= slides.length) return;
+          slides[index].el.classList.remove("active");
+          index = next;
+          const cur = slides[index];
+          // Restart entrance animations
+          cur.el.classList.remove("active");
+          void cur.el.offsetWidth;
+          cur.el.classList.add("active");
+          stage.classList.toggle("final", index === slides.length - 1);
+          glow.style.transform = `translate(${(index % 3) * 18 - 18}%, ${(index % 4) * 14}%)`;
+          bars.forEach((s, i) => {
+            s.className = i < index ? "done" : i === index ? "active" : "";
+            const fill = s.firstChild;
+            fill.style.animation = "none";
+            void fill.offsetWidth;
+            fill.style.animation = "";
+          });
+          animateSlide(cur.el);
+          schedule(SLIDE_MS);
+        }
+
+        function setPaused(p) {
+          if (p === paused) return;
+          paused = p;
+          stage.classList.toggle("paused", p);
+          if (p) {
+            clearTimeout(timer);
+            remaining -= performance.now() - startedAt;
+          } else {
+            schedule(Math.max(300, remaining));
+          }
+        }
+
+        function letItSnow() {
+          if (reduceMotion) return;
+          const snow = h("div", { class: "snow", "aria-hidden": "true" });
+          for (let i = 0; i < 46; i++) {
+            const size = 2 + Math.random() * 4;
+            const flake = h("i", { style: [
+              `left:${Math.random() * 100}%`,
+              `width:${size}px`, `height:${size}px`,
+              `opacity:${0.25 + Math.random() * 0.55}`,
+              `--drift:${(Math.random() * 80 - 40).toFixed(0)}px`,
+              `animation-duration:${(7 + Math.random() * 9).toFixed(1)}s`,
+              `animation-delay:${(-Math.random() * 16).toFixed(1)}s`,
+              size > 4.5 ? "filter:blur(1px)" : "",
+            ].join(";") });
+            snow.append(flake);
+          }
+          stage.append(snow);
+        }
+
+        function mount(v) {
+          document.getElementById("state").remove();
+          if (v.festive) {
+            document.body.classList.add("festive");
+            letItSnow();
+          }
+          slides = buildSlides(v);
+          const progress = h("div", { class: "progress", "aria-hidden": "true" }, slides.map(() => h("span", null, h("i"))));
+          bars = [...progress.children];
+          const topbar = h("div", { class: "topbar" },
+            h("span", { class: "brand" }, h("img", { src: "/wrapped/logo.png", alt: "" }), `WRAPPED ${v.year}${v.festive ? " ❄" : ""}`),
+            h("button", { class: "icon-btn", type: "button", "aria-label": "Pause or play", onclick: (e) => { e.stopPropagation(); setPaused(!paused); e.currentTarget.textContent = paused ? "PLAY" : "PAUSE"; } }, "PAUSE"));
+          const prev = h("div", { class: "tap prev", "aria-hidden": "true" });
+          const nextZone = h("div", { class: "tap next", "aria-hidden": "true" });
+          stage.append(progress, topbar, ...slides.map((s) => s.el), prev, nextZone,
+            h("div", { class: "hint" }, "TAP OR USE ← → · HOLD TO PAUSE"));
+
+          // Tap vs hold: a short press navigates, a long press pauses.
+          for (const [zone, dir] of [[prev, -1], [nextZone, 1]]) {
+            let downAt = 0;
+            zone.addEventListener("pointerdown", () => { downAt = performance.now(); setPaused(true); });
+            zone.addEventListener("pointerup", () => {
+              const held = performance.now() - downAt > 250;
+              setPaused(false);
+              if (!held) go(index + dir);
+            });
+            zone.addEventListener("pointerleave", () => setPaused(false));
+          }
+          document.addEventListener("keydown", (e) => {
+            if (e.key === "ArrowRight") go(index + 1);
+            else if (e.key === "ArrowLeft") go(index - 1);
+            else if (e.key === " ") { e.preventDefault(); setPaused(!paused); }
+          });
+          document.addEventListener("visibilitychange", () => setPaused(document.hidden));
+
+          index = 0;
+          slides[0].el.classList.add("active");
+          go(0);
+        }
+
+        if (!token) {
+          showState("No file found", "This link is missing its access code. Ask the agent to share their Wrapped again.");
+          return;
+        }
+        fetch(`/api/wrapped?t=${encodeURIComponent(token)}`, { headers: { Accept: "application/json" } })
+          .then(async (res) => {
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(body.error || "Failed to load this Wrapped.");
+            return body;
+          })
+          .then(mount)
+          .catch((err) => showState("File unavailable", err.message || "Failed to load this Wrapped."));
+      })();
+    </script>
+  </body>
+</html>

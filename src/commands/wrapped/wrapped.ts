@@ -1,7 +1,10 @@
 import {
+  ActionRowBuilder,
   ApplicationCommandOptionType,
   AttachmentBuilder,
+  ButtonBuilder,
   ButtonInteraction,
+  ButtonStyle,
   CommandInteraction,
   GuildMember,
   MessageFlags,
@@ -12,16 +15,20 @@ import {
   canViewMemberCardDetails,
   VIEW_PRIVATE_MEMBER_CARD_NODE,
 } from "../../managers/profile/memberCard.js";
-import { renderWrappedCardPng } from "../../managers/wrapped/wrappedCard.js";
+import { renderWrappedCardPng, WRAPPED_LOGO_PATH } from "../../managers/wrapped/wrappedCard.js";
 import { loadWrapped, WRAPPED_MIN_YEAR } from "../../managers/wrapped/wrappedData.js";
 import {
   buildWrappedButtons,
   buildWrappedSlide,
+  WRAPPED_LOGO_ATTACHMENT,
   WRAPPED_NAV_PATTERN,
   WRAPPED_SHARE_PATTERN,
+  WRAPPED_WEB_PATTERN,
   wrappedSlideOrder,
 } from "../../managers/wrapped/wrappedSlides.js";
-import type { WrappedSummary } from "../../managers/wrapped/wrappedStats.js";
+import { isFestiveSeason, type WrappedSummary } from "../../managers/wrapped/wrappedStats.js";
+import { getWrappedShareUrl } from "../../utility/wrappedShareToken.js";
+import { existsSync } from "node:fs";
 import { matchComponentId } from "../../utility/componentId.js";
 import { GuildGuard } from "../../utility/guards.js";
 import { loggers } from "../../utility/logger.js";
@@ -29,6 +36,17 @@ import { hasNode } from "../../utility/permissionNodes.js";
 import { getResolvedUserPreferences } from "../../utility/userPreferences.js";
 
 const CARD_FILENAME = "shield-wrapped.png";
+const HAS_LOGO = existsSync(WRAPPED_LOGO_PATH);
+
+function viewFullButton(url: string): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setStyle(ButtonStyle.Link)
+      .setURL(url)
+      .setLabel("View full Wrapped")
+      .setEmoji("🌐"),
+  );
+}
 
 type AnyInteraction = CommandInteraction | ButtonInteraction;
 
@@ -83,6 +101,8 @@ async function buildSlidePayload(
       displayName: target.displayName,
       avatarUrl: target.avatarUrl,
       isSelf,
+      festive: isFestiveSeason(),
+      withLogo: HAS_LOGO,
       roleName: (roleId) => {
         const role = interaction.guild?.roles.cache.get(roleId);
         return role ? `**${role.name}**` : `<@&${roleId}>`;
@@ -94,6 +114,9 @@ async function buildSlidePayload(
   );
 
   const files: AttachmentBuilder[] = [];
+  if (HAS_LOGO) {
+    files.push(new AttachmentBuilder(WRAPPED_LOGO_PATH, { name: WRAPPED_LOGO_ATTACHMENT }));
+  }
   if (slide === "persona" && summary.hasActivity) {
     const png = await renderWrappedCardPng(
       summary,
@@ -228,14 +251,51 @@ export class WrappedCommand {
         target.displayName,
         interaction.guild?.name ?? "S.H.I.E.L.D.",
       );
+      const url = getWrappedShareUrl({
+        discordId: targetId,
+        guildId: interaction.guildId,
+        year: summary.year,
+      });
       await interaction.editReply({
-        content: `🛡️ <@${targetId}>'s **S.H.I.E.L.D. Wrapped ${summary.year}**: *${summary.persona.title}*. Get yours with \`/wrapped\`!`,
+        content: `${isFestiveSeason() ? "🎄" : "🛡️"} <@${targetId}>'s **S.H.I.E.L.D. Wrapped ${summary.year}**: *${summary.persona.title}*. Get yours with \`/wrapped\`!`,
         files: [new AttachmentBuilder(png, { name: CARD_FILENAME })],
+        components: [viewFullButton(url)],
         allowedMentions: { parse: [] },
       });
     } catch (error) {
       loggers.bot.error("Error sharing S.H.I.E.L.D. Wrapped", error);
       await replyError(interaction, "❌ Failed to share your Wrapped. Please try again.");
+    }
+  }
+
+  @ButtonComponent({ id: WRAPPED_WEB_PATTERN })
+  async webLink(interaction: ButtonInteraction): Promise<void> {
+    const match = matchComponentId(interaction.customId, WRAPPED_WEB_PATTERN);
+    if (!match || !interaction.guildId) {return;}
+    const [, targetId, yearStr] = match;
+
+    if (interaction.user.id !== targetId) {
+      await replyError(interaction, "You can only create a link to your own Wrapped.");
+      return;
+    }
+
+    try {
+      const url = getWrappedShareUrl({
+        discordId: targetId,
+        guildId: interaction.guildId,
+        year: Number(yearStr),
+      });
+      await interaction.reply({
+        content:
+          `🌐 **Your interactive Wrapped ${yearStr}** is ready:\n${url}\n\n` +
+          "-# Anyone with this link can view it, so share it wherever you like. " +
+          "It shows your own stats only: no partner names or leave details.",
+        components: [viewFullButton(url)],
+        flags: MessageFlags.Ephemeral,
+      });
+    } catch (error) {
+      loggers.bot.error("Error creating Wrapped web link", error);
+      await replyError(interaction, "❌ Failed to create your link. Please try again.");
     }
   }
 }
