@@ -629,6 +629,60 @@ export class GitHubPublisher {
   }
 
   /**
+   * Commit one small text file, unless the published version is already the same.
+   * A single request does the commit, so it cannot leave anything half done; when someone else commits at the same
+   * moment GitHub answers 409 and the caller can simply try again later.
+   */
+  async updateFileIfChanged(options: {
+    guildId?: string;
+    path: string;
+    content: string;
+    /** Compares with the published text. Default: exactly equal. */
+    isSame?: (published: string) => boolean;
+    commitMessage: string;
+  }): Promise<{ updated: boolean }> {
+    const { token, owner, repo, branch } = await this.getGitHubSettings(options.guildId);
+    const url = `https://api.github.com/repos/${owner}/${repo}/contents/${options.path}`;
+    const headers = {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${token}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+      "Content-Type": "application/json",
+    };
+
+    const current = await fetch(`${url}?ref=${encodeURIComponent(branch)}`, { headers });
+    let sha: string | undefined;
+    if (current.ok) {
+      const file = (await current.json()) as { sha?: string; content?: string };
+      sha = file.sha;
+      const published = Buffer.from(file.content ?? "", "base64").toString("utf-8");
+      if (options.isSame ? options.isSame(published) : published === options.content) {
+        return { updated: false };
+      }
+    } else if (current.status !== 404) {
+      throw new Error(`GitHub API error ${current.status} ${current.statusText}: ${await current.text()}`);
+    }
+
+    const name = process.env.GIT_AUTHOR_NAME;
+    const email = process.env.GIT_AUTHOR_EMAIL;
+    const result = await fetch(url, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({
+        message: options.commitMessage,
+        content: Buffer.from(options.content, "utf-8").toString("base64"),
+        branch,
+        ...(sha ? { sha } : {}),
+        ...(name && email ? { author: { name, email }, committer: { name, email } } : {}),
+      }),
+    });
+    if (!result.ok) {
+      throw new Error(`GitHub API error ${result.status} ${result.statusText}: ${await result.text()}`);
+    }
+    return { updated: true };
+  }
+
+  /**
    * Commit station/poster.json and optionally a framed JPEG for a slot.
    * JPEG bytes are stored only on GitHub Pages — never in the API/DB.
    */

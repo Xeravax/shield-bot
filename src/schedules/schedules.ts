@@ -1,6 +1,7 @@
 import { Client } from "discord.js";
 import { loggers } from "../utility/logger.js";
 import { initializePatrolTopSchedule, stopPatrolTopSchedule } from "./patrol/patrolTop.js";
+import { initializeLeaderboardPublishSchedule, stopLeaderboardPublishSchedule } from "./patrol/leaderboardPublish.js";
 import { initializePromotionCheckSchedule, stopPromotionCheckSchedule } from "./patrol/promotionCheck.js";
 import { initializeLOAExpirationSchedule, stopLOAExpirationSchedule } from "./loa/loaExpiration.js";
 import { initializeRoleTrackingSchedule, stopRoleTrackingSchedule } from "./roleTracking/roleTrackingCheck.js";
@@ -40,6 +41,7 @@ let messageArchiveRetentionJob: cron.ScheduledTask | null = null;
 let tempBanExpiryJob: cron.ScheduledTask | null = null;
 let groupAuditLogPollJob: cron.ScheduledTask | null = null;
 let whitelistMaintenanceJob: cron.ScheduledTask | null = null;
+let leaderboardPublishJob: cron.ScheduledTask | null = null;
 
 export function initializeSchedules(client: Client) {
   loggers.schedules.info("Initializing scheduled tasks...");
@@ -73,6 +75,9 @@ export function initializeSchedules(client: Client) {
 
   // Whitelist: expire roles and refresh stale VRChat display names (every 10 minutes)
   whitelistMaintenanceJob = initializeWhitelistMaintenanceSchedule(client);
+
+  // Patrol leaderboard on GitHub Pages, the fallback for the station's board (hourly)
+  leaderboardPublishJob = initializeLeaderboardPublishSchedule(client);
 
   loggers.schedules.info("All scheduled tasks initialized.");
 }
@@ -113,6 +118,9 @@ export function stopSchedules() {
 
   stopWhitelistMaintenanceSchedule(whitelistMaintenanceJob);
   whitelistMaintenanceJob = null;
+
+  stopLeaderboardPublishSchedule(leaderboardPublishJob);
+  leaderboardPublishJob = null;
 
   loggers.schedules.info("All scheduled tasks stopped.");
 }

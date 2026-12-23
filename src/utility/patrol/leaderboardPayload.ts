@@ -50,3 +50,18 @@ export function buildLeaderboard(
     total: { label: "All time", rows: toRows(tops.total, names) },
   };
 }
+
+/** Where the leaderboard is published in the GitHub Pages repository. The world has this path in its fallback address. */
+export function leaderboardFilePath(guildId: string): string {
+  return `station/leaderboard/${guildId}.json`;
+}
+
+/** True when the published text shows the same lists; the time it was made does not count. */
+export function sameLeaderboard(published: string, next: LeaderboardPayload): boolean {
+  try {
+    const old = JSON.parse(published) as LeaderboardPayload;
+    return JSON.stringify({ ...old, generatedAt: 0 }) === JSON.stringify({ ...next, generatedAt: 0 });
+  } catch {
+    return false;
+  }
+}
