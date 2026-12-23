@@ -28,6 +28,7 @@ import {
 import { blocksPatrolTracking } from "../loa/loaManager.js";
 import { hasNode } from "../../utility/permissionNodes.js";
 import { scrubRoleDisplay } from "../../utility/patrol/scrubRoleDisplay.js";
+import { splitByUtcDay } from "../../utility/patrol/patrolDays.js";
 
 /** Single rank-based promotion rule (current rank -> next rank at required hours, optional cooldown) */
 export interface PromotionRule {
@@ -619,6 +620,7 @@ export class PatrolTimerManager {
       tracked.startedAt,
       new Date(nowMs),
     );
+    await this.persistDaily(guildId, member.id, tracked.startedAt, new Date(nowMs));
 
     // Log patrol completion
     await this.logPatrolCompletion(
@@ -875,6 +877,28 @@ export class PatrolTimerManager {
       userId: r.userId,
       totalMs: BigInt(Math.max(0, Math.floor(r.totalMs))),
     }));
+  }
+
+  /** Top by the daily totals from `since` (a UTC midnight) until now, sessions still running included. */
+  async getTopSince(guildId: string, since: Date, limit: number): Promise<Array<TopUserResult>> {
+    const rows = await prisma.voicePatrolDailyTime.groupBy({
+      by: ["userId"],
+      where: { guildId, day: { gte: since } },
+      _sum: { totalMs: true },
+    });
+    const byUser = new Map<string, number>(rows.map((r) => [r.userId, Number(r._sum.totalMs ?? 0)]));
+
+    const nowMs = Date.now();
+    for (const tu of this.tracked.get(guildId)?.values() ?? []) {
+      if (this.isUserPaused(guildId, tu.userId) || (await this.isUserPausedOrOnLOA(guildId, tu.userId))) {continue;}
+      const delta = nowMs - Math.max(tu.startedAt.getTime(), since.getTime());
+      if (delta > 0) {byUser.set(tu.userId, (byUser.get(tu.userId) ?? 0) + delta);}
+    }
+
+    return [...byUser]
+      .map(([userId, totalMs]) => ({ userId, totalMs }))
+      .sort((a, b) => b.totalMs - a.totalMs)
+      .slice(0, limit);
   }
 
   async getUserTotalForMonth(
@@ -2151,6 +2175,8 @@ export class PatrolTimerManager {
       curStart = new Date(segmentEndMs);
     }
 
+    await this.subtractDaily(guildId, userId, startedAt, endedAt);
+
     if (totalRemoved > 0) {
       const row = await prisma.voicePatrolTime.findUnique({
         where: { guildId_userId: { guildId, userId } },
@@ -2447,6 +2473,32 @@ export class PatrolTimerManager {
         });
       }
       curStart = new Date(segmentEndMs);
+    }
+  }
+
+  /** Adds a finished session to the daily totals. These only feed the weekly leaderboard, so a failure is logged and nothing else stops. */
+  private async persistDaily(guildId: string, userId: string, startedAt: Date, endedAt: Date): Promise<void> {
+    try {
+      for (const { day, ms } of splitByUtcDay(startedAt, endedAt)) {
+        await prisma.voicePatrolDailyTime.upsert({
+          where: { guildId_userId_day: { guildId, userId, day } },
+          update: { totalMs: { increment: BigInt(ms) } },
+          create: { guildId, userId, day, totalMs: BigInt(ms) },
+        });
+      }
+    } catch (err) {
+      loggers.patrol.error("Failed to store daily patrol time", err);
+    }
+  }
+
+  /** Takes a removed session out of the daily totals again (never below 0). */
+  private async subtractDaily(guildId: string, userId: string, startedAt: Date, endedAt: Date): Promise<void> {
+    for (const { day, ms } of splitByUtcDay(startedAt, endedAt)) {
+      const where = { guildId_userId_day: { guildId, userId, day } };
+      const row = await prisma.voicePatrolDailyTime.findUnique({ where });
+      if (!row) {continue;}
+      const left = Math.max(0, Number(row.totalMs) - ms);
+      await prisma.voicePatrolDailyTime.update({ where, data: { totalMs: BigInt(left) } });
     }
   }
 

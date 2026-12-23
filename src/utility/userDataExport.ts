@@ -56,6 +56,13 @@ export interface UserExportPayload {
     createdAt: string;
     updatedAt: string;
   }>;
+  voicePatrolDailyTimes: Array<{
+    guildId: string;
+    day: string;
+    totalMs: string;
+    createdAt: string;
+    updatedAt: string;
+  }>;
   activeVoicePatrolSessions: Array<{
     guildId: string;
     channelId: string;
@@ -288,6 +295,7 @@ function emptyLinkedSections(): Pick<
   | "whitelistEntries"
   | "voicePatrolTimes"
   | "voicePatrolMonthlyTimes"
+  | "voicePatrolDailyTimes"
   | "activeVoicePatrolSessions"
   | "voicePatrolPromotionNotifications"
   | "voicePatrolRoleObtainedAt"
@@ -303,6 +311,7 @@ function emptyLinkedSections(): Pick<
     whitelistEntries: [],
     voicePatrolTimes: [],
     voicePatrolMonthlyTimes: [],
+    voicePatrolDailyTimes: [],
     activeVoicePatrolSessions: [],
     voicePatrolPromotionNotifications: [],
     voicePatrolRoleObtainedAt: [],
@@ -349,6 +358,7 @@ export async function getUserExportData(
         },
         voicePatrolTimes: true,
         voicePatrolMonthly: true,
+        voicePatrolDaily: true,
         activeVoicePatrolSessions: true,
         voicePatrolPromotionNotifications: true,
         voicePatrolRoleObtainedAt: true,
@@ -478,6 +488,13 @@ export async function getUserExportData(
           guildId: t.guildId,
           year: t.year,
           month: t.month,
+          totalMs: t.totalMs.toString(),
+          createdAt: toIso(t.createdAt),
+          updatedAt: toIso(t.updatedAt),
+        })),
+        voicePatrolDailyTimes: user.voicePatrolDaily.map((t) => ({
+          guildId: t.guildId,
+          day: toIso(t.day).slice(0, 10),
           totalMs: t.totalMs.toString(),
           createdAt: toIso(t.createdAt),
           updatedAt: toIso(t.updatedAt),

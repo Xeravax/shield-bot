@@ -32,6 +32,23 @@ model VoicePatrolMonthlyTime {
   @@index([userId], map: "VoicePatrolMonthlyTime_user_idx")
 }
 
+/// Voice patrol time per UTC day (weekly leaderboard). Filled from the day this was added; corrections made by hand
+/// (adjustUserTime) name a month, not a day, and are not in here.
+model VoicePatrolDailyTime {
+  id        Int      @id @default(autoincrement())
+  guildId   String
+  userId    String
+  user      User     @relation(fields: [userId], references: [discordId], onDelete: Cascade)
+  day       DateTime @db.Date
+  totalMs   BigInt   @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([guildId, userId, day], map: "VoicePatrolDailyTime_guild_user_day_unique")
+  @@index([guildId, day], map: "VoicePatrolDailyTime_guild_day_idx")
+  @@index([userId], map: "VoicePatrolDailyTime_user_idx")
+}
+
 /// Active voice patrol sessions for persistence across restarts
 model ActiveVoicePatrolSession {
   id        Int      @id @default(autoincrement())

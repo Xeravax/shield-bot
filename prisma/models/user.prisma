@@ -10,6 +10,7 @@ model User {
   whitelistEntries        WhitelistEntry[]
   voicePatrolTimes               VoicePatrolTime[]
   voicePatrolMonthly             VoicePatrolMonthlyTime[]
+  voicePatrolDaily               VoicePatrolDailyTime[]
   voicePatrolPromotionNotifications VoicePatrolPromotionNotification[]
   voicePatrolRoleObtainedAt         VoicePatrolRoleObtainedAt[]
   voicePatrolPromotionBlocks        VoicePatrolPromotionBlock[]
