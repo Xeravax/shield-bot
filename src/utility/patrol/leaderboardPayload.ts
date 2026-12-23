@@ -1,5 +1,3 @@
-import { startOfUtcWeek } from "./patrolDays.js";
-
 export const LEADERBOARD_SIZE = 10;
 const NAME_LENGTH = 32;
 
@@ -14,22 +12,16 @@ export type LeaderboardPeriod = {
 export type LeaderboardPayload = {
   v: 1;
   generatedAt: number;
-  week: LeaderboardPeriod;
   month: LeaderboardPeriod;
   year: LeaderboardPeriod;
+  /** Everything the bot ever counted. */
+  total: LeaderboardPeriod;
 };
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
 ];
-
-export function weekLabel(now: Date): string {
-  const start = startOfUtcWeek(now);
-  const end = new Date(start.getTime() + 6 * 24 * 60 * 60 * 1000);
-  const short = (d: Date) => `${d.getUTCDate()} ${(MONTHS[d.getUTCMonth()] ?? "").slice(0, 3)}`;
-  return `${short(start)} - ${short(end)}`;
-}
 
 function cleanName(name: string | undefined): string {
   // eslint-disable-next-line no-control-regex
@@ -46,15 +38,15 @@ function toRows(rows: Row[], names: Map<string, string>): LeaderboardPeriod["row
 
 export function buildLeaderboard(
   now: Date,
-  tops: { week: Row[]; month: Row[]; year: Row[] },
+  tops: { month: Row[]; year: Row[]; total: Row[] },
   names: Map<string, string>,
 ): LeaderboardPayload {
   const year = now.getUTCFullYear();
   return {
     v: 1,
     generatedAt: Math.floor(now.getTime() / 1000),
-    week: { label: weekLabel(now), rows: toRows(tops.week, names) },
     month: { label: `${MONTHS[now.getUTCMonth()]} ${year}`, rows: toRows(tops.month, names) },
     year: { label: String(year), rows: toRows(tops.year, names) },
+    total: { label: "All time", rows: toRows(tops.total, names) },
   };
 }

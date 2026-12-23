@@ -6,7 +6,7 @@ import { loggers } from "../../../utility/logger.js";
 
 @Router()
 export class LeaderboardAPI {
-  /** Patrol time top 10 per week, month and year, for the board in the station's roll call room. */
+  /** Patrol time top 10 of this month, this year and all time, for the board in the station's roll call room. */
   @Get("/api/vrchat/:guildId/leaderboard.json")
   async getLeaderboard(ctx: Context) {
     try {
