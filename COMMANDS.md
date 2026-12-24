@@ -58,6 +58,8 @@
 - `/gallery list [shared] [member]` - Show uploads and their links (staff can choose a member)
 - `/gallery delete <item>` - Remove one of your uploads (staff: anyone's)
 
+Uploads and removals are logged in the "Gallery" thread of the staff log forum (`/settings logging`).
+
 ## VRChat Commands
 - `/vrchat status [show_history]` - Check VRChat service status/incidents
 - `/vrchat request <type>` - Request backup or log dispatch (backup/dispatch, world link required for dispatch)

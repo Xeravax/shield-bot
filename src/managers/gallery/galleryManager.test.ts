@@ -3,6 +3,9 @@ import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GalleryItem } from "../../generated/prisma/index.js";
 
+const audit = vi.hoisted(() => ({ logGalleryUpload: vi.fn(), logGalleryRemoval: vi.fn() }));
+vi.mock("./galleryAuditLog.js", () => audit);
+
 const GID = "813926536457224212";
 const mocks = vi.hoisted(() => ({ rows: [] as GalleryItem[], env: { ENV: "production" } as Record<string, string> }));
 
@@ -167,6 +170,7 @@ describe("GalleryManager", () => {
   let picture: Buffer;
 
   beforeEach(async () => {
+    vi.clearAllMocks();
     mocks.rows = [];
     mocks.env = { ENV: "production" };
     github = new FakeGitHub();
@@ -250,6 +254,24 @@ describe("GalleryManager", () => {
     expect(paths()).toEqual(["gallery/gallery.json"]);
     expect(github.manifest()).toMatchObject({ items: [] });
     expect(mocks.rows).toHaveLength(0);
+  });
+
+  it("writes every upload and removal to the audit log, and nothing that was refused", async () => {
+    const { item, url } = await upload("1");
+    expect(audit.logGalleryUpload).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: item.id }), url, expect.any(Buffer));
+    const preview = audit.logGalleryUpload.mock.calls[0]![2] as Buffer;
+    expect(preview.equals(github.read("gallery/previews/PREVIEW_0.jpg")!)).toBe(true);
+
+    await manager.remove({ guildId: GID, itemId: item.id, userId: "2", isStaff: false });
+    expect(audit.logGalleryRemoval).not.toHaveBeenCalled();
+    await manager.remove({ guildId: GID, itemId: item.id, userId: "9", isStaff: true });
+    expect(audit.logGalleryRemoval).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: item.id, uploadedBy: "1" }), "9", `gallery/alex/${item.fileName}`,
+    );
+
+    github.down = true;
+    await expect(upload("1")).rejects.toThrow();
+    expect(audit.logGalleryUpload).toHaveBeenCalledOnce();
   });
 
   it("does not let members remove shared items", async () => {

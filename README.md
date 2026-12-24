@@ -355,6 +355,7 @@ Files go to `gallery/` in the GitHub Pages repository of the whitelist and are p
 limits (pictures at most 2048x2048; videos H.264, at most 3 minutes and 25 MB). Videos need `ffmpeg` on the server; the
 Pelican/Pterodactyl Node.js images have it. The list for worlds is `GET /api/vrchat/:guildId/gallery.json`, with
 `gallery/gallery.json` on GitHub Pages as fallback; `src/managers/gallery/galleryManifest.ts` describes how to use it.
+Uploads and removals are logged in the "Gallery" thread of the staff log forum (`/settings logging`).
 
 ### VRChat Commands
 - `/vrchat status [show_history]` - Check VRChat service status/incidents

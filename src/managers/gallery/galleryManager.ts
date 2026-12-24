@@ -4,6 +4,7 @@ import { prisma } from "../../main.js";
 import { loggers } from "../../utility/logger.js";
 import { loadNames } from "../patrol/patrolLeaderboard.js";
 import { GitHubPublisher } from "../whitelist/githubPublisher.js";
+import { logGalleryRemoval, logGalleryUpload } from "./galleryAuditLog.js";
 import {
   buildGalleryManifest,
   cleanTitle,
@@ -165,11 +166,9 @@ export class GalleryManager {
       });
     });
     loggers.bot.info(`Gallery: ${uploadedBy} uploaded ${item.folder}/${item.fileName} (${item.bytes} bytes)`);
-    return {
-      item,
-      url: `${baseUrl}/${filePath(this.root, item)}`,
-      published: await this.publishIfDue(guildId),
-    };
+    const url = `${baseUrl}/${filePath(this.root, item)}`;
+    logGalleryUpload(item, url, media.thumbnail);
+    return { item, url, published: await this.publishIfDue(guildId) };
   }
 
   private async memberFolder(guildId: string, ownerId: string, rows: GalleryItem[]): Promise<string> {
@@ -200,6 +199,7 @@ export class GalleryManager {
       return null;
     }
     loggers.bot.info(`Gallery: ${userId} removed ${item.folder}/${item.fileName}`);
+    logGalleryRemoval(item, userId, filePath(this.root, item));
     // Staff may be removing something that should not be public: that does not wait for its turn.
     return { item, published: await this.publishIfDue(guildId, isStaff && item.ownerId !== userId) };
   }
