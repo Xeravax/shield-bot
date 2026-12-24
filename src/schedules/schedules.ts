@@ -29,6 +29,7 @@ import {
   initializeWhitelistMaintenanceSchedule,
   stopWhitelistMaintenanceSchedule,
 } from "./whitelist/whitelistMaintenance.js";
+import { initializeGalleryPublishSchedule, stopGalleryPublishSchedule } from "./gallery/galleryPublish.js";
 import * as cron from "node-cron";
 
 let patrolTopJob: cron.ScheduledTask | null = null;
@@ -42,6 +43,7 @@ let tempBanExpiryJob: cron.ScheduledTask | null = null;
 let groupAuditLogPollJob: cron.ScheduledTask | null = null;
 let whitelistMaintenanceJob: cron.ScheduledTask | null = null;
 let leaderboardPublishJob: cron.ScheduledTask | null = null;
+let galleryPublishJob: cron.ScheduledTask | null = null;
 
 export function initializeSchedules(client: Client) {
   loggers.schedules.info("Initializing scheduled tasks...");
@@ -78,6 +80,9 @@ export function initializeSchedules(client: Client) {
 
   // Patrol leaderboard on GitHub Pages, the fallback for the station's board (hourly)
   leaderboardPublishJob = initializeLeaderboardPublishSchedule(client);
+
+  // Gallery uploads that wait for their turn to go to GitHub Pages (every 2 minutes)
+  galleryPublishJob = initializeGalleryPublishSchedule();
 
   loggers.schedules.info("All scheduled tasks initialized.");
 }
@@ -121,6 +126,9 @@ export function stopSchedules() {
 
   stopLeaderboardPublishSchedule(leaderboardPublishJob);
   leaderboardPublishJob = null;
+
+  stopGalleryPublishSchedule(galleryPublishJob);
+  galleryPublishJob = null;
 
   loggers.schedules.info("All scheduled tasks stopped.");
 }

@@ -1,0 +1,38 @@
+enum GalleryItemType {
+  IMAGE
+  VIDEO
+}
+
+/** One picture or video in the gallery/ folder on GitHub Pages. The files themselves are only on GitHub. */
+model GalleryItem {
+  id              Int             @id @default(autoincrement())
+  guildId         String
+  /** Discord id of the member whose folder it is in. Null = the shared folder, for everyone. */
+  ownerId         String?
+  /** Discord id of who uploaded it (staff, for shared items). */
+  uploadedBy      String
+  /** Folder under gallery/. Fixed at the member's first upload, so links survive a name change. */
+  folder          String
+  fileName        String
+  title           String
+  type            GalleryItemType
+  /** n of its preview: gallery/previews/PREVIEW_n.jpg */
+  slot            Int
+  bytes           Int
+  width           Int
+  height          Int
+  durationSeconds Int?
+  /** Git blobs, uploaded before the commit that makes them public. */
+  blobSha         String
+  thumbSha        String
+  /** Null = waiting for the next commit. */
+  publishedAt     DateTime?
+  /** Set = the next commit removes the files, and then this row. */
+  deletedAt       DateTime?
+  createdAt       DateTime        @default(now())
+
+  @@unique([guildId, slot])
+  @@unique([guildId, folder, fileName])
+  @@index([guildId, ownerId])
+  @@map("gallery_items")
+}

@@ -255,6 +255,17 @@ export interface UserExportPayload {
     expiresAt: string;
     updatedAt: string;
   }>;
+  galleryItems: Array<{
+    id: number;
+    guildId: string;
+    shared: boolean;
+    folder: string;
+    fileName: string;
+    title: string;
+    type: string;
+    bytes: number;
+    createdAt: string;
+  }>;
 }
 
 function toIso(date: Date): string {
@@ -332,6 +343,7 @@ export async function getUserExportData(
     announcements,
     spinTheBottleResponses,
     messagePurgeArchives,
+    galleryItems,
   ] = await Promise.all([
     prisma.user.findUnique({
       where: { discordId },
@@ -414,6 +426,9 @@ export async function getUserExportData(
         updatedAt: true,
       },
     }),
+    prisma.galleryItem.findMany({
+      where: { uploadedBy: discordId },
+    }),
   ]);
 
   const hasDiscordIdOnlyData =
@@ -423,7 +438,8 @@ export async function getUserExportData(
     modUserNotes.length > 0 ||
     announcements.length > 0 ||
     spinTheBottleResponses.length > 0 ||
-    messagePurgeArchives.length > 0;
+    messagePurgeArchives.length > 0 ||
+    galleryItems.length > 0;
 
   if (!user && !hasDiscordIdOnlyData) {
     return null;
@@ -693,6 +709,17 @@ export async function getUserExportData(
       createdAt: toIso(a.createdAt),
       expiresAt: toIso(a.expiresAt),
       updatedAt: toIso(a.updatedAt),
+    })),
+    galleryItems: galleryItems.map((g) => ({
+      id: g.id,
+      guildId: g.guildId,
+      shared: g.ownerId === null,
+      folder: g.folder,
+      fileName: g.fileName,
+      title: g.title,
+      type: g.type,
+      bytes: g.bytes,
+      createdAt: toIso(g.createdAt),
     })),
   };
 

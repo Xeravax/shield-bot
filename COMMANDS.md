@@ -52,6 +52,12 @@
 - `/whitelist validate [user]` - Validate and cleanup whitelist access
 - `/whitelist stats` - View whitelist statistics
 
+## Gallery Commands
+- `/gallery upload <file> [title]` - Upload a picture or video to your own folder (event hosts, trainers and staff)
+- `/gallery upload-shared <file> [title]` - Staff: upload to the folder for everyone
+- `/gallery list [shared] [member]` - Show uploads and their links (staff can choose a member)
+- `/gallery delete <item>` - Remove one of your uploads (staff: anyone's)
+
 ## VRChat Commands
 - `/vrchat status [show_history]` - Check VRChat service status/incidents
 - `/vrchat request <type>` - Request backup or log dispatch (backup/dispatch, world link required for dispatch)

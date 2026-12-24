@@ -144,6 +144,10 @@ export const PERMISSION_NODE_REGISTRY: Record<
     { node: "posters.command.force-update", description: "/poster force-update - republish station/poster.json to GitHub" },
     { node: "posters.command.seed-frames", description: "/poster seed-frames - enable official FRAME_*.jpg slots (JSON only, no image upload)" },
   ],
+  gallery: [
+    { node: "gallery.command.upload", description: "/gallery upload - upload to your own gallery folder (event hosts, trainers and staff already can)" },
+    { node: "gallery.manage", description: "/gallery upload-shared, and list or delete everybody's gallery uploads" },
+  ],
   phantomcompiler: [
     { node: "phantomcompiler.command.panel", description: "/phantomcompiler panel - post the phantom compiler panel" },
     { node: "phantomcompiler.command.add", description: "/phantomcompiler add - enroll another member" },

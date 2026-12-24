@@ -18,7 +18,7 @@ export class GitHubPublisher {
   /**
    * Get GitHub settings for a guild, falling back to environment variables
    */
-  private async getGitHubSettings(guildId?: string): Promise<{
+  async getGitHubSettings(guildId?: string): Promise<{
     token: string;
     owner: string;
     repo: string;

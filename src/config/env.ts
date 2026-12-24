@@ -68,6 +68,9 @@ const envSchema = z.object({
   GITHUB_REPO_ENCODED_V2_FILE_PATH: z.string().optional(),
   GITHUB_REPO_DECODED_V2_FILE_PATH: z.string().optional(),
 
+  /** Converts gallery videos. Default: the ffmpeg on the PATH */
+  FFMPEG_PATH: z.string().optional(),
+
   // Git Signing Configuration (Optional)
   GIT_SIGN_COMMITS: z
     .string()

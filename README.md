@@ -345,6 +345,17 @@ Key models include:
 - `/whitelist validate [user]` - Validate and cleanup whitelist access
 - `/whitelist stats` - View whitelist statistics
 
+### Gallery Commands
+- `/gallery upload <file> [title]` - Upload a picture or video to your own folder (event hosts, trainers and staff)
+- `/gallery upload-shared <file> [title]` - Staff: upload to the folder for everyone
+- `/gallery list [shared] [member]` - Show uploads and their links
+- `/gallery delete <item>` - Remove an upload
+
+Files go to `gallery/` in the GitHub Pages repository of the whitelist and are public. They are converted to fit VRChat's
+limits (pictures at most 2048x2048; videos H.264, at most 3 minutes and 25 MB). Videos need `ffmpeg` on the server; the
+Pelican/Pterodactyl Node.js images have it. The list for worlds is `GET /api/vrchat/:guildId/gallery.json`, with
+`gallery/gallery.json` on GitHub Pages as fallback; `src/managers/gallery/galleryManifest.ts` describes how to use it.
+
 ### VRChat Commands
 - `/vrchat status [show_history]` - Check VRChat service status/incidents
 - `/vrchat request <type>` - Request backup or log dispatch (backup/dispatch, world link required for dispatch)

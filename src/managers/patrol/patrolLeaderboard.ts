@@ -46,7 +46,7 @@ async function loadLeaderboard(guildId: string, now: Date): Promise<LeaderboardP
 }
 
 /** VRChat name of the main account; without one, the name used in the Discord server. */
-async function loadNames(guildId: string, userIds: string[]): Promise<Map<string, string>> {
+export async function loadNames(guildId: string, userIds: string[]): Promise<Map<string, string>> {
   const names = new Map<string, string>();
   if (userIds.length === 0) {
     return names;
