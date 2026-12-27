@@ -346,9 +346,10 @@ Key models include:
 
 Worlds load the whitelist from `GET /api/vrchat/:guildId/whitelist/v2/encoded`, with `whitelist.encoded.v2.txt` on GitHub
 Pages as fallback for players who do not allow untrusted URLs. It is one file with everything the station reads as text,
-because a world can download one text per 5 seconds: the permissions per name (`users`), the roles of every member and the
-hours of those with a public member card (`members`), and the lists of the posters, leaderboard and gallery. The file on
-GitHub is updated with every whitelist, poster or gallery change, and every hour for the hours and roles.
+because a world can download one text per 5 seconds: the permissions per name (`users`), the roles of every member with
+their colours and the hours of those with a public member card (`members`), and the lists of the posters, leaderboard and
+gallery. The file on GitHub is updated with every whitelist, poster or gallery change, and every hour for the hours and
+roles.
 `src/managers/whitelist/whitelistGeneration.ts` describes the format.
 
 Both versions are only published encoded. The plain text is for the bot owner: `/dev whitelist-text`. Worlds that were

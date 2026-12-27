@@ -9,6 +9,8 @@ export type SystemMembers = {
   month: string;
   /** Role names, highest first. */
   roles: string[];
+  /** The colour that each of those roles has in Discord, such as "#e67e22". "" = it has none. */
+  colors: string[];
   list: Record<string, SystemMember>;
 };
 
@@ -30,10 +32,13 @@ export type MemberSource = {
 
 const minutes = (ms: number): number => Math.max(0, Math.floor(ms / 60_000));
 
+/** Discord stores "no colour" as black. */
+const NO_COLOR = "#000000";
+
 /** `roles`: the ones to show, highest first. Members' other roles are left out. */
 export function buildSystemMembers(
   month: string,
-  roles: Array<{ id: string; name: string }>,
+  roles: Array<{ id: string; name: string; color: string }>,
   people: MemberSource[],
 ): SystemMembers {
   const used = new Set(people.flatMap((person) => person.roleIds));
@@ -55,6 +60,7 @@ export function buildSystemMembers(
   return {
     month,
     roles: shown.map((role) => role.name),
+    colors: shown.map((role) => (role.color === NO_COLOR ? "" : role.color)),
     list: Object.fromEntries([...list].sort(([a], [b]) => (a < b ? -1 : 1))),
   };
 }

@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { buildSystemMembers, type MemberSource } from "./systemFile.js";
 
 const roles = [
-  { id: "captain", name: "Captain" },
-  { id: "nobody", name: "Not in use" },
-  { id: "host", name: "Host" },
-  { id: "member", name: "Shield Member" },
+  { id: "captain", name: "Captain", color: "#e67e22" },
+  { id: "nobody", name: "Not in use", color: "#123456" },
+  { id: "host", name: "Host", color: "#3498db" },
+  { id: "member", name: "Shield Member", color: "#000000" },
 ];
 const person = (change: Partial<MemberSource>): MemberSource => ({
   accounts: [{ name: "Alex", vrcUserId: "usr_1", main: true }],
@@ -20,6 +20,7 @@ describe("buildSystemMembers", () => {
     expect(result).toEqual({
       month: "December 2026",
       roles: ["Captain", "Shield Member"],
+      colors: ["#e67e22", ""], // black is how Discord says that a role has no colour
       list: { Alex: { r: [0, 1] } },
     });
   });

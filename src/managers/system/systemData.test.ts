@@ -41,7 +41,7 @@ class Cache<T> extends Map<string, T> {
   }
 }
 const role = (id: string, position: number, change = {}) => ({
-  id, name: id.toUpperCase(), position, hoist: false, managed: false,
+  id, name: id.toUpperCase(), position, hoist: false, managed: false, hexColor: `#00000${position}`,
   comparePositionTo: (other: { position: number }) => position - other.position,
   ...change,
 });
@@ -116,6 +116,7 @@ describe("loadSystemParts", () => {
     expect(members).toEqual({
       month: "December 2026",
       roles: ["STAFF", "RANK", "DIVISION", "MEDIA", "MEMBER"],
+      colors: ["#000009", "#000005", "#000004", "#000003", "#000001"],
       // No visitors and no bots. Administrators count as members everywhere in the bot.
       list: { Admin: { r: [] }, Private: { r: [1, 2, 3, 4] }, Staffer: { r: [0, 4], m: 120, t: 6000 } },
     });

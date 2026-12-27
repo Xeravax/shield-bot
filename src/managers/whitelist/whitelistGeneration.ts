@@ -283,7 +283,7 @@ export class WhitelistGeneration {
       loadSystemParts(guildId, target, changes),
     ]);
     if (this.isCleared(guildId)) {
-      parts.members = { month: "", roles: [], list: {} };
+      parts.members = { month: "", roles: [], colors: [], list: {} };
     }
     const lists = JSON.stringify({ users, ...parts }).slice(1);
     const contentHash = crypto.createHash("sha256").update(lists).digest("hex");

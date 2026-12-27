@@ -96,7 +96,7 @@ function ids(value: unknown): string[] {
  * hosts, trainers, permissions, activity checks) and those that Discord lists members under. Pings, colours and the
  * like stay out of the file, and so does the leave role: that is only shown to those who may see the member card.
  */
-async function shownRoles(guild: Guild): Promise<Array<{ id: string; name: string }>> {
+async function shownRoles(guild: Guild): Promise<Array<{ id: string; name: string; color: string }>> {
   const guildId = guild.id;
   const [settings, whitelistRoles, permissionRoles] = await Promise.all([
     prisma.guildSettings.findUnique({
@@ -135,7 +135,7 @@ async function shownRoles(guild: Guild): Promise<Array<{ id: string; name: strin
     .filter((role) => role.id !== guild.id && !role.managed && role.id !== settings?.loaRoleId)
     .filter((role) => role.hoist || known.has(role.id))
     .sort((a, b) => b.comparePositionTo(a))
-    .map((role) => ({ id: role.id, name: role.name }));
+    .map((role) => ({ id: role.id, name: role.name, color: role.hexColor }));
 }
 
 /** Everyone who counts as a member for patrol hours, with at least one verified VRChat account. */
