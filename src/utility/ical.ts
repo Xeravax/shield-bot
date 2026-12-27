@@ -1,6 +1,7 @@
 /** Minimal iCalendar (RFC 5545) helpers - no external dependency. */
 
-const DEFAULT_DURATION_MS = 2 * 60 * 60 * 1000;
+/** For events without an end: Discord does not ask for one in a voice channel. */
+export const DEFAULT_DURATION_MS = 2 * 60 * 60 * 1000;
 const ICAL_LINE_LIMIT = 75;
 
 export function escapeIcalText(value: string): string {

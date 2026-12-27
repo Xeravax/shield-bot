@@ -276,18 +276,22 @@ export class WhitelistManager {
   /** For changes that only the v2 file shows, such as a member who shares their hours or stops doing that. */
   queueSystemPublish(discordId: string): void {
     for (const guild of bot.guilds.cache.values()) {
-      if (!guild.members.cache.has(discordId)) {continue;}
-      this.systemFiles.delete(guild.id);
-      if (this.systemPublishTimers.has(guild.id)) {continue;}
-      const next = (this.lastSystemPublish.get(guild.id) ?? 0) + SYSTEM_PUBLISH_INTERVAL_MS;
-      const timer = setTimeout(() => {
-        this.systemPublishTimers.delete(guild.id);
-        this.publishSystemFiles(guild.id).catch((error: unknown) => {
-          loggers.bot.warn(`Could not publish the v2 file of ${guild.id}, the hourly run tries again`, error);
-        });
-      }, Math.max(SYSTEM_PUBLISH_DELAY_MS, next - Date.now()));
-      this.systemPublishTimers.set(guild.id, timer);
+      if (guild.members.cache.has(discordId)) {this.queueGuildSystemPublish(guild.id);}
     }
+  }
+
+  /** The same for something of the whole server, such as its events. */
+  queueGuildSystemPublish(guildId: string): void {
+    this.systemFiles.delete(guildId);
+    if (this.systemPublishTimers.has(guildId)) {return;}
+    const next = (this.lastSystemPublish.get(guildId) ?? 0) + SYSTEM_PUBLISH_INTERVAL_MS;
+    const timer = setTimeout(() => {
+      this.systemPublishTimers.delete(guildId);
+      this.publishSystemFiles(guildId).catch((error: unknown) => {
+        loggers.bot.warn(`Could not publish the v2 file of ${guildId}, the hourly run tries again`, error);
+      });
+    }, Math.max(SYSTEM_PUBLISH_DELAY_MS, next - Date.now()));
+    this.systemPublishTimers.set(guildId, timer);
   }
 
   /**

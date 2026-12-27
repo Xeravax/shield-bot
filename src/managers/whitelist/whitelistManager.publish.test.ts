@@ -169,6 +169,18 @@ describe("publishing the whitelist files", () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(github.log).toHaveLength(4);
   });
+
+  it("publishes a whole week of new events in one commit", async () => {
+    vi.useFakeTimers();
+    for (let i = 0; i < 9; i++) {
+      manager.queueGuildSystemPublish(MAIN);
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    mocks.parts.mockResolvedValue({ events: { list: [{ n: "Patrol Event", s: 1, e: 2 }] } });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(github.log).toHaveLength(3);
+    expect(v2().events.list).toHaveLength(1);
+  });
 });
 
 describe("the whitelist API", () => {

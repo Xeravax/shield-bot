@@ -267,7 +267,8 @@ export class WhitelistGeneration {
 
   /**
    * The v2 file in plain text, with everything the station reads:
-   *   {"v":2,"generatedAt":<unix seconds>,"users":{"Name":["perm"]},"members":…,"posters":…,"leaderboard":…,"gallery":…}
+   *   {"v":2,"generatedAt":<unix seconds>,"users":{"Name":["perm"]},
+   *    "members":…,"posters":…,"leaderboard":…,"gallery":…,"events":…}
    * "users" is always there, and other worlds read only that. The other parts (SystemParts) can be missing.
    * generatedAt says when this content first appeared, not when it was asked for: worlds refuse a file that is older
    * than the one they have. Never hand this text out without the envelope, except to the bot owner.

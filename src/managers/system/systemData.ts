@@ -1,17 +1,21 @@
 import { PermissionFlagsBits, type Guild } from "discord.js";
 import { getEnv } from "../../config/env.js";
+import { EventDuty } from "../../generated/prisma/client.js";
 import { bot, patrolTimer, prisma } from "../../main.js";
 import { ensureGuildMembersFetched } from "../../utility/guildMemberCache.js";
+import { DEFAULT_DURATION_MS } from "../../utility/ical.js";
 import { loggers } from "../../utility/logger.js";
 import { sameLeaderboard, type LeaderboardPayload } from "../../utility/patrol/leaderboardPayload.js";
 import { getRoleIdsWithAnyNode, getRoleIdsWithNode } from "../../utility/permissionNodes.js";
+import { publishedEventFields } from "../events/eventPlanningManager.js";
+import { resolveEventMemberDisplayName } from "../events/eventUserDisplay.js";
 import { galleryManager } from "../gallery/galleryManager.js";
 import type { GalleryManifest } from "../gallery/galleryManifest.js";
 import { getPatrolLeaderboard } from "../patrol/patrolLeaderboard.js";
 import type { PosterManifest } from "../posters/posterManifest.js";
 import { posterManager } from "../posters/posterManager.js";
 import type { SystemFileChanges } from "./systemCommit.js";
-import { buildSystemMembers, type SystemMembers } from "./systemFile.js";
+import { buildSystemEvents, buildSystemMembers, type SystemEvents, type SystemMembers } from "./systemFile.js";
 
 /** Hours go up every minute for everyone on patrol. Every change makes all players read the whole file again. */
 const HOURS_MS = 10 * 60_000;
@@ -28,6 +32,7 @@ export type SystemParts = {
   posters?: PosterManifest;
   leaderboard?: LeaderboardPayload;
   gallery?: GalleryManifest;
+  events?: SystemEvents;
 };
 
 type Hours = {
@@ -199,6 +204,35 @@ async function loadPosters(guildId: string, target: SystemTarget): Promise<Poste
   return posters;
 }
 
+/** The events that Discord shows, with what the bot knows about them. Not those in a channel that members cannot see. */
+async function loadEvents(guild: Guild): Promise<SystemEvents> {
+  const audience = [guild.id, ...(await getRoleIdsWithNode(guild.id, "patrol.tracked"))];
+  const events = [...guild.scheduledEvents.cache.values()].filter(
+    (event) =>
+      (event.isScheduled() || event.isActive()) &&
+      (!event.channelId || audience.some((id) => event.channel?.permissionsFor(id)?.has(PermissionFlagsBits.ViewChannel))),
+  );
+  const planned = await prisma.plannedEvent.findMany({ where: { discordEventId: { in: events.map((event) => event.id) } } });
+  const plans = new Map(planned.map((event) => [event.discordEventId, publishedEventFields(event)]));
+  const sources = await Promise.all(
+    events.map(async (event) => {
+      const plan = plans.get(event.id);
+      const startMs = event.scheduledStartTimestamp ?? 0;
+      return {
+        title: plan?.title ?? event.name,
+        startMs,
+        endMs: event.scheduledEndTimestamp ?? startMs + DEFAULT_DURATION_MS,
+        ...(plan && {
+          host: await resolveEventMemberDisplayName(guild, plan.hostId),
+          coHost: plan.coHostId ? await resolveEventMemberDisplayName(guild, plan.coHostId) : undefined,
+          onDuty: plan.duty === EventDuty.ON_DUTY,
+        }),
+      };
+    }),
+  );
+  return buildSystemEvents(sources, Date.now());
+}
+
 /**
  * Everything of the v2 file except the users. A part that cannot be made now, or not in time, keeps its last contents
  * or is left out: a problem with the posters must not take the whitelist down with it.
@@ -225,13 +259,14 @@ export async function loadSystemParts(
     await waitAtMost(PATIENCE_MS[target], work);
     return memory[key];
   };
-  const [members, posters, leaderboard, gallery] = await Promise.all([
+  const [members, posters, leaderboard, gallery, events] = await Promise.all([
     attempt("members", async () => loadMembers(guild, await getHours(guildId))),
     attempt("posters", () => loadPosters(guildId, target)),
     attempt("leaderboard", () => loadLeaderboard(guildId)),
     attempt("gallery", async () =>
       changes.gallery ??
       galleryManager.getManifest(guildId, target === "api" ? new Date(Date.now() - PAGES_DELAY_MS) : undefined)),
+    attempt("events", () => loadEvents(guild)),
   ]);
-  return { members, posters, leaderboard, gallery };
+  return { members, posters, leaderboard, gallery, events };
 }
