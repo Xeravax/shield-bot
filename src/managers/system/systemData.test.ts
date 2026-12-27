@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PermissionFlagsBits } from "discord.js";
+import { GuildScheduledEventStatus as Status, PermissionFlagsBits } from "discord.js";
 
 const mocks = vi.hoisted(() => ({
   guilds: new Map<string, unknown>(),
@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   posterState: vi.fn(),
   posters: vi.fn(),
   gallery: vi.fn(),
+  planned: vi.fn(),
 }));
 vi.mock("../../main.js", () => ({
   bot: { guilds: { cache: mocks.guilds } },
@@ -20,6 +21,7 @@ vi.mock("../../main.js", () => ({
     guildSettings: { findUnique: mocks.settings },
     whitelistRole: { findMany: async () => [{ discordRoleId: "media" }] },
     communityPosterState: { findUnique: mocks.posterState },
+    plannedEvent: { findMany: mocks.planned },
   },
 }));
 vi.mock("../../config/env.js", () => ({ getEnv: () => ({ BOT_OWNER_ID: "owner" }) }));
@@ -30,6 +32,9 @@ vi.mock("../../utility/permissionNodes.js", () => ({
 }));
 vi.mock("../patrol/patrolLeaderboard.js", () => ({ getPatrolLeaderboard: mocks.board }));
 vi.mock("../posters/posterManager.js", () => ({ posterManager: { getManifest: mocks.posters } }));
+vi.mock("../events/eventUserDisplay.js", () => ({
+  resolveEventMemberDisplayName: async (_guild: unknown, id: string) => `name of ${id}`,
+}));
 vi.mock("../gallery/galleryManager.js", () => ({ galleryManager: { getManifest: mocks.gallery } }));
 
 import { loadLeaderboard, loadSystemParts, PAGES_DELAY_MS } from "./systemData.js";
@@ -64,6 +69,17 @@ const board = (generatedAt: number, m = 5) => {
   return { v: 1, generatedAt, month: period, year: period, total: period };
 };
 
+/** `seenBy`: the roles that can see its channel. Without a channel everyone can see it. */
+const event = (id: string, status: Status, startsIn: number, change: { seenBy?: string[]; endsIn?: number } = {}) => ({
+  id, name: `Host - Title of ${id}`,
+  isScheduled: () => status === Status.Scheduled,
+  isActive: () => status === Status.Active,
+  scheduledStartTimestamp: Date.now() + startsIn,
+  scheduledEndTimestamp: change.endsIn ? Date.now() + change.endsIn : null,
+  channelId: change.seenBy ? "channel" : null,
+  channel: change.seenBy ? { permissionsFor: (role: string) => ({ has: () => change.seenBy!.includes(role) }) } : null,
+});
+
 describe("loadSystemParts", () => {
   // The loader keeps things per server, so every test has its own.
   let gid = "";
@@ -90,7 +106,9 @@ describe("loadSystemParts", () => {
           member("5", [], { admin: true }),
         ]),
       },
+      scheduledEvents: { cache: new Map() },
     });
+    mocks.planned.mockResolvedValue([]);
     mocks.settings.mockResolvedValue({
       promotionRules: [{ currentRankRoleId: "rank", nextRankRoleId: "staff", requiredHours: 1 }],
       loaRoleId: "leave",
@@ -189,6 +207,42 @@ describe("loadSystemParts", () => {
     expect(mocks.gallery).toHaveBeenLastCalledWith(gid, undefined);
     const next = { v: 1 as const, items: [] };
     expect((await loadSystemParts(gid, "github", { gallery: next })).gallery).toBe(next);
+  });
+
+  it("lists the events that Discord shows, with what was planned and not what somebody is still editing", async () => {
+    const { cache } = (mocks.guilds.get(gid) as { scheduledEvents: { cache: Map<string, unknown> } }).scheduledEvents;
+    const HOUR = 3_600_000;
+    for (const e of [
+      event("edited", Status.Scheduled, 5 * HOUR, { endsIn: 6 * HOUR }),
+      event("planned", Status.Active, -HOUR, { endsIn: HOUR }),
+      event("by hand", Status.Scheduled, 9 * HOUR, { seenBy: ["member"] }),
+      event("cancelled", Status.Canceled, HOUR, { endsIn: 2 * HOUR }),
+      event("ended early", Status.Completed, -HOUR, { endsIn: HOUR }),
+      event("staff only", Status.Scheduled, HOUR, { seenBy: ["staff"] }),
+    ]) {cache.set(e.id, e);}
+    const plan = { title: "Patrol Event", hostId: "1", coHostId: "2", duty: "ON_DUTY", editSnapshot: null };
+    const published = {
+      title: "Game Event", hostId: "3", coHostId: null, duty: "OFF_DUTY",
+      startTime: "2026-12-27T17:00:00.000Z", coHostOpen: false, eventType: null, durationMinutes: 60, forceOverride: false,
+    };
+    mocks.planned.mockResolvedValue([
+      { ...plan, discordEventId: "planned" },
+      { ...plan, title: "Not saved", discordEventId: "edited", editSnapshot: published },
+    ]);
+    const now = Date.now() / 1000;
+    const { events } = await loadSystemParts(gid, "api");
+    expect(mocks.planned).toHaveBeenCalledWith({ where: { discordEventId: { in: ["edited", "planned", "by hand"] } } });
+    expect(JSON.parse(JSON.stringify(events))).toEqual({
+      list: [
+        { n: "Patrol Event", s: now - 3600, e: now + 3600, h: "name of 1", c: "name of 2", d: 1 },
+        { n: "Game Event", s: now + 5 * 3600, e: now + 6 * 3600, h: "name of 3", d: 0 },
+        { n: "Host - Title of by hand", s: now + 9 * 3600, e: now + 11 * 3600 },
+      ],
+    });
+  });
+
+  it("has an empty list, not none, when nothing is planned", async () => {
+    expect((await loadSystemParts(gid, "api")).events).toEqual({ list: [] });
   });
 
   it("keeps the last contents of a part that fails, without losing the others", async () => {

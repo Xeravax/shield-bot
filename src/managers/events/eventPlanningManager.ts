@@ -171,6 +171,13 @@ function parseEventEditSnapshot(raw: unknown): EventEditSnapshot | null {
   };
 }
 
+/** What Discord shows of an exported event: while it is open for editing, its own fields hold unsaved changes. */
+export function publishedEventFields(
+  event: PlannedEvent,
+): Pick<PlannedEvent, "title" | "hostId" | "coHostId" | "duty"> {
+  return parseEventEditSnapshot(event.editSnapshot) ?? event;
+}
+
 /** Restore editable fields from a snapshot and clear edit-session state. */
 async function restoreEventFromSnapshot(
   event: PlannedEvent,

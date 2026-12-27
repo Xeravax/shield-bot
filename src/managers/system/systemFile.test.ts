@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSystemMembers, type MemberSource } from "./systemFile.js";
+import { buildSystemEvents, buildSystemMembers, type MemberSource } from "./systemFile.js";
 
 const roles = [
   { id: "captain", name: "Captain", color: "#e67e22" },
@@ -65,5 +65,39 @@ describe("buildSystemMembers", () => {
     for (const name of names) {
       expect(text).toContain(`"${name}":{"r":[0]}`);
     }
+  });
+});
+
+describe("buildSystemEvents", () => {
+  const HOUR = 3_600_000;
+  const now = Date.UTC(2026, 11, 27, 20);
+  const event = (title: string, startsIn: number, change = {}) => ({
+    title, startMs: now + startsIn * HOUR, endMs: now + (startsIn + 2) * HOUR, ...change,
+  });
+  const titles = (...events: Parameters<typeof buildSystemEvents>[0]) => buildSystemEvents(events, now).list.map((e) => e.n);
+
+  it("lists the next events in order, with the one that is going on, without those that are over", () => {
+    expect(titles(event("Later", 30), event("Over", -2), event("Next", 1), event("Now", -1))).toEqual(["Now", "Next", "Later"]);
+    expect(titles(...Array.from({ length: 20 }, (_, i) => event(`Event ${i}`, 20 - i)))).toHaveLength(12);
+  });
+
+  it("says who hosts and whether it is on duty, when that is known", () => {
+    const { list } = buildSystemEvents(
+      [event("A", 1, { host: "Host", coHost: "Second", onDuty: true }), event("B", 2, { host: "Host", onDuty: false }), event("C", 3)],
+      now,
+    );
+    const start = now / 1000;
+    expect(JSON.parse(JSON.stringify(list))).toEqual([
+      { n: "A", s: start + 3600, e: start + 3 * 3600, h: "Host", c: "Second", d: 1 },
+      { n: "B", s: start + 2 * 3600, e: start + 4 * 3600, h: "Host", d: 0 },
+      { n: "C", s: start + 3 * 3600, e: start + 5 * 3600 },
+    ]);
+  });
+
+  it("makes titles that the letters in the station can show", () => {
+    expect(titles(event("🎊 Special  Points Event 🎊", 1))).toEqual(["Special Points Event"]);
+    expect(titles(event("<:shield:123> 𝓟𝓪𝓽𝓻𝓸𝓵 Event 👮🏽‍♀️🇳🇱", 1))).toEqual(["Patrol Event"]);
+    expect(titles(event("Squad #7 * Émile's 2nd 1️⃣", 1))).toEqual(["Squad #7 * Émile's 2nd 1"]);
+    expect(titles(event("🎲", 1))).toEqual(["Event"]);
   });
 });

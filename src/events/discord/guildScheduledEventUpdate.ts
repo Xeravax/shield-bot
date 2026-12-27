@@ -1,5 +1,6 @@
 import { ArgsOf, Discord, On } from "discordx";
 import { calendarSyncManager } from "../../managers/calendarSync/calendarSyncManager.js";
+import { whitelistManager } from "../../managers/whitelist/whitelistManager.js";
 import { loggers } from "../../utility/logger.js";
 import { bot } from "../../main.js";
 import { prisma } from "../../main.js";
@@ -19,6 +20,7 @@ export class GuildScheduledEventUpdateEvent {
       loggers.bot.debug(
         `Discord scheduled event updated: ${newEvent.name} (${newEvent.id}) in guild ${newEvent.guildId}`,
       );
+      whitelistManager.queueGuildSystemPublish(newEvent.guildId); // the schedule in the station
 
       // Only sync if event hasn't started yet
       if (!calendarSyncManager.shouldSyncEvent(newEvent)) {

@@ -1,5 +1,6 @@
 import { ArgsOf, Discord, On } from "discordx";
 import { calendarSyncManager } from "../../managers/calendarSync/calendarSyncManager.js";
+import { whitelistManager } from "../../managers/whitelist/whitelistManager.js";
 import { loggers } from "../../utility/logger.js";
 import { bot } from "../../main.js";
 import { prisma } from "../../main.js";
@@ -19,6 +20,7 @@ export class GuildScheduledEventDeleteEvent {
       loggers.bot.debug(
         `Discord scheduled event deleted: ${event.name} (${event.id}) in guild ${event.guildId}`,
       );
+      whitelistManager.queueGuildSystemPublish(event.guildId); // the schedule in the station
 
       // Get VRChat event ID before deletion for notification
       const syncRecord = await prisma.discordEventSync.findUnique({
