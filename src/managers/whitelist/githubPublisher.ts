@@ -3,6 +3,8 @@ import { decrypt } from "../../utility/encryption.js";
 import { getEnv } from "../../config/env.js";
 import { loggers } from "../../utility/logger.js";
 import { purgeCloudflareCache } from "../../utility/cloudflare/purgeCache.js";
+import { PagesRepository } from "../../utility/github/pagesRepository.js";
+import type { RepositoryFile } from "../system/systemCommit.js";
 
 /** "whitelist.txt" -> "whitelist.v2.txt"; a path without an extension gets ".v2" appended. */
 function toV2Path(path: string): string {
@@ -24,8 +26,9 @@ export class GitHubPublisher {
     repo: string;
     branch: string;
     encodedFilePath: string;
-    decodedFilePath: string;
     encodedV2FilePath: string;
+    /** Where the plain text versions used to be. They are not published any more, only removed. */
+    decodedFilePath: string;
     decodedV2FilePath: string;
   }> {
     // v2 paths: env override, else the v1 path with ".v2" before the extension.
@@ -106,166 +109,49 @@ export class GitHubPublisher {
   }
 
   /**
-   * Update a GitHub repository with BOTH encoded and decoded whitelist files in a single commit.
-   * Uses the low-level Git data API per the provided guide.
-   * Reads settings from database (if guildId provided) or falls back to environment variables.
+   * Servers without a repository of their own share the one from the environment. The v2 file there is the main
+   * server's: another server's posters or hours must not replace its whitelist.
    */
-  async updateRepositoryWithWhitelist(
-    encodedData: string,
-    decodedData: string,
-    commitMessage?: string,
-    guildId?: string,
-    v2?: { encodedData: string; decodedData: string },
-  ): Promise<{
+  async ownsV2File(guildId: string): Promise<boolean> {
+    const mainGuildId = getEnv().DASHBOARD_GUILD_ID;
+    if (!mainGuildId || guildId === mainGuildId) {
+      return true;
+    }
+    if (!(await prisma.whitelistRole.findFirst({ where: { guildId: mainGuildId }, select: { id: true } }))) {
+      return true;
+    }
+    const fileOf = async (id: string) => {
+      const { owner, repo, branch, encodedV2FilePath } = await this.getGitHubSettings(id);
+      return [owner, repo, branch, encodedV2FilePath].join("/").toLowerCase();
+    };
+    const [own, main] = await Promise.all([fileOf(guildId), fileOf(mainGuildId)]);
+    return own !== main;
+  }
+
+  /**
+   * Puts these files in the repository with one commit, or none when they are already like this. The plain text
+   * versions of the whitelist go out with it: everyone could read those.
+   */
+  async publishFiles(guildId: string, files: RepositoryFile[], commitMessage?: string): Promise<{
     updated: boolean;
     commitSha?: string;
-    paths?: string[];
-    branch?: string;
+    paths: string[];
+    branch: string;
   }> {
-    const {
-      token,
-      owner,
-      repo,
-      branch,
-      encodedFilePath,
-      decodedFilePath,
-      encodedV2FilePath,
-      decodedV2FilePath,
-    } = await this.getGitHubSettings(guildId);
-
-    const apiBase = `https://api.github.com`;
-
-    const gh = async (path: string, init?: RequestInit) => {
-      const res = await fetch(`${apiBase}${path}`, {
-        ...init,
-        headers: {
-          Accept: "application/vnd.github+json",
-          Authorization: `Bearer ${token}`,
-          "X-GitHub-Api-Version": "2022-11-28",
-          "Content-Type": "application/json",
-          ...(init?.headers || {}),
-        },
-      } as RequestInit);
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(
-          `GitHub API error ${res.status} ${res.statusText}: ${text}`,
-        );
-      }
-      return res.json();
-    };
-
-    // Step 1: Get latest commit on branch
-    const ref = await gh(`/repos/${owner}/${repo}/git/refs/heads/${branch}`);
-    const latestCommitSha = (ref as { object?: { sha?: string } })?.object?.sha;
-    if (!latestCommitSha)
-      {throw new Error("Failed to resolve latest commit sha");}
-
-    // Step 2: Get base tree of that commit
-    const latestCommit = await gh(
-      `/repos/${owner}/${repo}/git/commits/${latestCommitSha}`,
-    );
-    const baseTreeSha = (latestCommit as { tree?: { sha?: string } })?.tree?.sha;
-    if (!baseTreeSha) {throw new Error("Failed to resolve base tree sha");}
-
-    // Step 3: Create blobs for every file (v1 encoded/decoded, plus v2 when provided)
-    const files: Array<{ path: string; content: string }> = [
-      { path: encodedFilePath, content: encodedData },
-      { path: decodedFilePath, content: decodedData },
-    ];
-    if (v2) {
-      files.push(
-        { path: encodedV2FilePath, content: v2.encodedData },
-        { path: decodedV2FilePath, content: v2.decodedData },
-      );
-    }
+    const settings = await this.getGitHubSettings(guildId);
+    const repository = new PagesRepository(settings);
     const blobs = await Promise.all(
-      files.map(async (file) => {
-        const blob = await gh(`/repos/${owner}/${repo}/git/blobs`, {
-          method: "POST",
-          body: JSON.stringify({ content: file.content, encoding: "utf-8" }),
-        });
-        const sha = (blob as { sha?: string })?.sha;
-        if (!sha) {throw new Error(`Failed to create blob for ${file.path}`);}
-        return { path: file.path, sha };
-      }),
+      files.map(async ({ path, content }) => ({
+        path,
+        sha: await repository.createBlob(Buffer.from(content, "utf-8")),
+      })),
     );
-
-    // Step 4: Create a new tree with all updated files
-    const newTree = await gh(`/repos/${owner}/${repo}/git/trees`, {
-      method: "POST",
-      body: JSON.stringify({
-        base_tree: baseTreeSha,
-        tree: blobs.map(({ path, sha }) => ({
-          path,
-          mode: "100644",
-          type: "blob",
-          sha,
-        })),
-      }),
-    });
-    const newTreeSha = (newTree as { sha?: string })?.sha;
-    if (!newTreeSha) {throw new Error("Failed to create new tree");}
-
-    // Step 5: Create a new commit
-    const message =
-      commitMessage?.trim() && commitMessage.length > 0
-        ? commitMessage
-        : `chore(whitelist): update encoded (${encodedFilePath}) and decoded (${decodedFilePath}) at ${new Date().toISOString()}`;
-
-    // Optional author/committer identity
-    const authorName = process.env.GIT_AUTHOR_NAME || undefined;
-    const authorEmail = process.env.GIT_AUTHOR_EMAIL || undefined;
-    const committerName = process.env.GIT_COMMITTER_NAME || authorName;
-    const committerEmail = process.env.GIT_COMMITTER_EMAIL || authorEmail;
-    const nowIso = new Date().toISOString();
-
-    const author =
-      authorName && authorEmail
-        ? { name: authorName, email: authorEmail, date: nowIso }
-        : undefined;
-    const committer =
-      committerName && committerEmail
-        ? { name: committerName, email: committerEmail, date: nowIso }
-        : undefined;
-
-    const commitBody: {
-      message: string;
-      tree: string;
-      parents: string[];
-      author?: { name: string; email: string; date: string };
-      committer?: { name: string; email: string; date: string };
-    } = {
-      message,
-      tree: newTreeSha,
-      parents: [latestCommitSha],
-    };
-    if (author) {
-      commitBody.author = author;
-    }
-    if (committer) {
-      commitBody.committer = committer;
-    }
-
-    const newCommit = await gh(`/repos/${owner}/${repo}/git/commits`, {
-      method: "POST",
-      body: JSON.stringify(commitBody),
-    });
-    const newCommitSha = (newCommit as { sha?: string })?.sha;
-    if (!newCommitSha) {throw new Error("Failed to create new commit");}
-
-    // Step 6: Update branch reference
-    await gh(`/repos/${owner}/${repo}/git/refs/heads/${branch}`, {
-      method: "PATCH",
-      body: JSON.stringify({ sha: newCommitSha, force: false }),
-    });
-
-    return {
-      updated: true,
-      commitSha: newCommitSha,
-      paths: files.map((f) => f.path),
-      branch,
-    };
+    const { updated, commitSha } = await repository.commit(
+      commitMessage?.trim() || `chore(whitelist): update at ${new Date().toISOString()}`,
+      blobs,
+      [settings.decodedFilePath, settings.decodedV2FilePath],
+    );
+    return { updated, commitSha, paths: files.map((file) => file.path), branch: settings.branch };
   }
 
   /**
@@ -629,60 +515,6 @@ export class GitHubPublisher {
   }
 
   /**
-   * Commit one small text file, unless the published version is already the same.
-   * A single request does the commit, so it cannot leave anything half done; when someone else commits at the same
-   * moment GitHub answers 409 and the caller can simply try again later.
-   */
-  async updateFileIfChanged(options: {
-    guildId?: string;
-    path: string;
-    content: string;
-    /** Compares with the published text. Default: exactly equal. */
-    isSame?: (published: string) => boolean;
-    commitMessage: string;
-  }): Promise<{ updated: boolean }> {
-    const { token, owner, repo, branch } = await this.getGitHubSettings(options.guildId);
-    const url = `https://api.github.com/repos/${owner}/${repo}/contents/${options.path}`;
-    const headers = {
-      Accept: "application/vnd.github+json",
-      Authorization: `Bearer ${token}`,
-      "X-GitHub-Api-Version": "2022-11-28",
-      "Content-Type": "application/json",
-    };
-
-    const current = await fetch(`${url}?ref=${encodeURIComponent(branch)}`, { headers });
-    let sha: string | undefined;
-    if (current.ok) {
-      const file = (await current.json()) as { sha?: string; content?: string };
-      sha = file.sha;
-      const published = Buffer.from(file.content ?? "", "base64").toString("utf-8");
-      if (options.isSame ? options.isSame(published) : published === options.content) {
-        return { updated: false };
-      }
-    } else if (current.status !== 404) {
-      throw new Error(`GitHub API error ${current.status} ${current.statusText}: ${await current.text()}`);
-    }
-
-    const name = process.env.GIT_AUTHOR_NAME;
-    const email = process.env.GIT_AUTHOR_EMAIL;
-    const result = await fetch(url, {
-      method: "PUT",
-      headers,
-      body: JSON.stringify({
-        message: options.commitMessage,
-        content: Buffer.from(options.content, "utf-8").toString("base64"),
-        branch,
-        ...(sha ? { sha } : {}),
-        ...(name && email ? { author: { name, email }, committer: { name, email } } : {}),
-      }),
-    });
-    if (!result.ok) {
-      throw new Error(`GitHub API error ${result.status} ${result.statusText}: ${await result.text()}`);
-    }
-    return { updated: true };
-  }
-
-  /**
    * Commit station/poster.json and optionally a framed JPEG for a slot.
    * JPEG bytes are stored only on GitHub Pages — never in the API/DB.
    */
@@ -698,6 +530,8 @@ export class GitHubPublisher {
       extraImageFiles?: string[];
       /** Copy existing files inside station/posters/ (re-uses the blob; nothing is re-uploaded). */
       copies?: Array<{ from: string; to: string }>;
+      /** The v2 file with this list in it. */
+      systemFile?: RepositoryFile | null;
       ensureNoJekyll?: boolean;
       commitMessage?: string;
     },
@@ -780,6 +614,9 @@ export class GitHubPublisher {
         content: options.posterJson,
         encoding: "utf-8",
       });
+    }
+    if (options.systemFile) {
+      fileData.push({ ...options.systemFile, encoding: "utf-8" });
     }
 
     if (options.jpegBytes && options.imageFile) {

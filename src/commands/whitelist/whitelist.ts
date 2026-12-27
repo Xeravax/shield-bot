@@ -784,7 +784,7 @@ export class WhitelistCommands {
     }
   }
 
-  @Slash({ name: "generate", description: "Generate and download the encoded whitelist" })
+  @Slash({ name: "generate", description: "Generate the encoded whitelist files again and put them on GitHub" })
   @Guard(PermissionNodeGuard("whitelist.command.generate"))
   async generate(interaction: CommandInteraction): Promise<void> {
     try {
@@ -797,9 +797,9 @@ export class WhitelistCommands {
       }
       await interaction.deferReply();
 
-      const [rawContent, encodedContent] = await Promise.all([
-        whitelistManager.generateWhitelistContent(interaction.guildId),
+      const [encodedContent, systemFile] = await Promise.all([
         whitelistManager.generateEncodedWhitelist(interaction.guildId),
+        whitelistManager.getSystemFile(interaction.guildId),
       ]);
 
       const stats = await whitelistManager.getStatistics(interaction.guildId);
@@ -834,13 +834,13 @@ export class WhitelistCommands {
             inline: true,
           },
           {
-            name: "Raw Content Size",
-            value: `${rawContent.length} characters`,
+            name: "Encoded Size (v1)",
+            value: `${encodedContent.length} characters`,
             inline: true,
           },
           {
-            name: "Encoded Size",
-            value: `${encodedContent.length} characters`,
+            name: "Encoded Size (v2)",
+            value: `${systemFile.encoded.length} characters`,
             inline: true,
           },
           {
@@ -855,11 +855,6 @@ export class WhitelistCommands {
             value: "✅ Purged",
             inline: true,
           },
-        )
-        .setDescription(
-          "```\n" +
-            rawContent.substring(0, 1000) +
-            (rawContent.length > 1000 ? "...\n```" : "\n```"),
         )
         .setTimestamp();
 

@@ -2,7 +2,9 @@ import type { GalleryItem } from "../../generated/prisma/index.js";
 import { getEnv } from "../../config/env.js";
 import { prisma } from "../../main.js";
 import { loggers } from "../../utility/logger.js";
+import { inPagesQueue, PagesRepository } from "../../utility/github/pagesRepository.js";
 import { loadNames } from "../patrol/patrolLeaderboard.js";
+import { systemFileForCommit } from "../system/systemCommit.js";
 import { GitHubPublisher } from "../whitelist/githubPublisher.js";
 import { logGalleryRemoval, logGalleryUpload } from "./galleryAuditLog.js";
 import {
@@ -18,7 +20,6 @@ import {
   type GalleryManifest,
 } from "./galleryManifest.js";
 import { GalleryError, MAX_INPUT_BYTES, prepareMedia } from "./galleryMedia.js";
-import { GalleryRepository } from "./galleryRepository.js";
 
 export { GalleryError };
 
@@ -68,10 +69,10 @@ export class GalleryManager {
     return getEnv().ENV === "development" ? "gallery-dev" : "gallery";
   }
 
-  private async repository(guildId: string): Promise<{ repository: GalleryRepository; baseUrl: string }> {
+  private async repository(guildId: string): Promise<{ repository: PagesRepository; baseUrl: string }> {
     const settings = await this.githubPublisher.getGitHubSettings(guildId);
     return {
-      repository: new GalleryRepository(settings),
+      repository: new PagesRepository(settings),
       baseUrl: `https://${settings.owner}.github.io/${settings.repo}`,
     };
   }
@@ -222,10 +223,12 @@ export class GalleryManager {
     });
   }
 
-  /** The list for the world, with only what is really on GitHub. */
-  async getManifest(guildId: string): Promise<GalleryManifest> {
+  /** The list for the world, with only what is really on GitHub (since `publishedBefore`, when given). */
+  async getManifest(guildId: string, publishedBefore?: Date): Promise<GalleryManifest> {
     const { baseUrl } = await this.repository(guildId);
-    const rows = await prisma.galleryItem.findMany({ where: { guildId, publishedAt: { not: null } } });
+    const rows = await prisma.galleryItem.findMany({
+      where: { guildId, publishedAt: publishedBefore ? { not: null, lte: publishedBefore } : { not: null } },
+    });
     return this.buildManifest(guildId, baseUrl, rows);
   }
 
@@ -285,16 +288,26 @@ export class GalleryManager {
       sha: await repository.createBlob(Buffer.from(`${JSON.stringify(manifest)}\n`, "utf-8")),
     });
 
-    await repository.commit(`chore(gallery): add ${added.length}, remove ${removed.length}`, files, remove);
-    // Only a commit costs a Pages build. When GitHub refuses it, the next run of the schedule can try again.
-    this.lastPublish.set(guildId, Date.now());
-    await prisma.$transaction([
-      prisma.galleryItem.updateMany({
-        where: { id: { in: added.map((row) => row.id) } },
-        data: { publishedAt: new Date() },
-      }),
-      prisma.galleryItem.deleteMany({ where: { id: { in: removed.map((row) => row.id) } } }),
-    ]);
+    await inPagesQueue(async () => {
+      const systemFile = await systemFileForCommit(guildId, { gallery: manifest });
+      if (systemFile) {
+        files.push({
+          path: systemFile.path,
+          sha: await repository.createBlob(Buffer.from(systemFile.content, "utf-8")),
+        });
+      }
+      await repository.commit(`chore(gallery): add ${added.length}, remove ${removed.length}`, files, remove);
+      // Only a commit costs a Pages build. When GitHub refuses it, the next run of the schedule can try again.
+      this.lastPublish.set(guildId, Date.now());
+      // Inside the queue as well: the next commit makes its list from the database.
+      await prisma.$transaction([
+        prisma.galleryItem.updateMany({
+          where: { id: { in: added.map((row) => row.id) } },
+          data: { publishedAt: new Date() },
+        }),
+        prisma.galleryItem.deleteMany({ where: { id: { in: removed.map((row) => row.id) } } }),
+      ]);
+    });
     loggers.bot.info(`Gallery of ${guildId} published: ${added.length} added, ${removed.length} removed`);
   }
 }

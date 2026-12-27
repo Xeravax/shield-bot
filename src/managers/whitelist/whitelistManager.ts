@@ -1,12 +1,32 @@
 import { purgeCloudflareCache } from "../../utility/cloudflare/purgeCache.js";
+import { getEnv } from "../../config/env.js";
 import { prisma } from "../../main.js";
 import { bot } from "../../main.js";
+import { inPagesQueue } from "../../utility/github/pagesRepository.js";
+import { leaderboardFilePath } from "../../utility/patrol/leaderboardPayload.js";
+import {
+  setSystemFileSource,
+  systemFileForCommit,
+  type RepositoryFile,
+  type SystemFileChanges,
+} from "../system/systemCommit.js";
+import { loadLeaderboard } from "../system/systemData.js";
 import { WhitelistUserOperations } from "./userOperations.js";
 import { WhitelistRoleOperations } from "./roleOperations.js";
 import { WhitelistGeneration } from "./whitelistGeneration.js";
 import { GitHubPublisher } from "./githubPublisher.js";
 import { DiscordSync } from "./discordSync.js";
 import { loggers } from "../../utility/logger.js";
+
+/** Every player in the station asks for the v2 file once a minute. */
+const SYSTEM_FILE_CACHE_MS = 15_000;
+/** Changes that only the v2 file shows wait a moment for each other, because GitHub builds the site for every commit. */
+const SYSTEM_PUBLISH_DELAY_MS = 30_000;
+const SYSTEM_PUBLISH_INTERVAL_MS = 10 * 60_000;
+/** The hours on GitHub have to last an hour, so they start fresh. */
+const FRESH_HOURS_MS = 60_000;
+
+type EncodedSystemFile = Awaited<ReturnType<WhitelistGeneration["generateEncodedWhitelistV2"]>>;
 
 /**
  * Main whitelist manager that orchestrates all whitelist operations
@@ -20,7 +40,12 @@ export class WhitelistManager {
   // Tracked per guild: each guild publishes its own whitelist, so one guild's content or
   // publish time must not decide whether another guild's update is skipped.
   private lastPublishedContent: Map<string, string> = new Map();
-  private lastUpdateTimestamps: Map<string, number> = new Map();  public getLastUpdateTimestamp(guildId: string): number | null {
+  private lastUpdateTimestamps: Map<string, number> = new Map();
+  private readonly systemFiles = new Map<string, { expires: number; file: Promise<EncodedSystemFile> }>();
+  private readonly systemPublishTimers = new Map<string, NodeJS.Timeout>();
+  private readonly lastSystemPublish = new Map<string, number>();
+
+  public getLastUpdateTimestamp(guildId: string): number | null {
     return this.lastUpdateTimestamps.get(guildId) ?? null;
   }
 
@@ -37,6 +62,7 @@ export class WhitelistManager {
     this.generation = new WhitelistGeneration();
     this.githubPublisher = new GitHubPublisher();
     this.discordSync = new DiscordSync();
+    setSystemFileSource((guildId, changes) => this.makeSystemFile(guildId, changes));
   }
 
   // ========== User Operations ==========
@@ -166,12 +192,32 @@ export class WhitelistManager {
     return this.generation.generateWhitelistContent(guildId);
   }
 
-  async generateEncodedWhitelistV2(guildId: string): Promise<{ encoded: string; contentHash: string }> {
-    return this.generation.generateEncodedWhitelistV2(guildId);
+  /** The encoded v2 file for the API. However many players ask, it is made once per 15 seconds. */
+  async getSystemFile(guildId: string): Promise<EncodedSystemFile> {
+    // Anyone can ask for any server: only keep the answer for those the bot is in.
+    if (!bot.guilds.cache.has(guildId)) {
+      return this.generation.generateEncodedWhitelistV2(guildId);
+    }
+    const now = Date.now();
+    const cached = this.systemFiles.get(guildId);
+    if (cached && cached.expires > now) {
+      return cached.file;
+    }
+    const file = this.generation.generateEncodedWhitelistV2(guildId);
+    this.systemFiles.set(guildId, { expires: now + SYSTEM_FILE_CACHE_MS, file });
+    try {
+      return await file;
+    } catch (error) {
+      if (this.systemFiles.get(guildId)?.file === file) {
+        this.systemFiles.delete(guildId);
+      }
+      throw error;
+    }
   }
 
-  async generateWhitelistContentV2(guildId: string): Promise<{ content: string; contentHash: string }> {
-    return this.generation.generateWhitelistContentV2(guildId);
+  /** Plain text: for the bot owner only (/dev whitelist-text). */
+  async generateWhitelistContentV2(guildId: string): Promise<string> {
+    return (await this.generation.generateWhitelistContentV2(guildId)).content;
   }
 
   async generateEncodedWhitelist(guildId: string): Promise<string> {
@@ -179,9 +225,74 @@ export class WhitelistManager {
   }
 
   // ========== GitHub Publishing ==========
+  /** The v2 file for a commit. Null when this bot must leave the published one alone. */
+  private async makeSystemFile(guildId: string, changes: SystemFileChanges): Promise<RepositoryFile | null> {
+    // The bot in development uses the same repository, but does not have the real gallery or all running patrols.
+    if (getEnv().ENV === "development" || !(await this.githubPublisher.ownsV2File(guildId))) {
+      return null;
+    }
+    const { encodedV2FilePath } = await this.githubPublisher.getGitHubSettings(guildId);
+    const { encoded } = await this.generation.generateEncodedWhitelistV2(guildId, new Date(), "github", changes);
+    return { path: encodedV2FilePath, content: encoded };
+  }
+
+  /** Every list the worlds fall back to, in one commit. Resolves to the plain v1 text that is on GitHub now. */
+  private commitWhitelist(guildId: string, commitMessage?: string, extraFiles: RepositoryFile[] = []) {
+    return inPagesQueue(async () => {
+      const content = await this.generation.generateWhitelistContent(guildId);
+      const [encoded, { encodedFilePath }, systemFile] = await Promise.all([
+        this.generation.xorEncode(content, guildId),
+        this.githubPublisher.getGitHubSettings(guildId),
+        systemFileForCommit(guildId),
+      ]);
+      const files = [{ path: encodedFilePath, content: encoded }, ...(systemFile ? [systemFile] : []), ...extraFiles];
+      return { content, ...(await this.githubPublisher.publishFiles(guildId, files, commitMessage)) };
+    });
+  }
+
   /**
-   * Publish the whitelist to the configured GitHub repository.
-   * Writes both encoded and decoded files in a single commit.
+   * Brings GitHub up to date with what changes without a whitelist change: hours, roles and names. It also repairs an
+   * earlier publish that failed. Commits only when something is different.
+   */
+  async publishSystemFiles(guildId: string): Promise<{ updated: boolean }> {
+    if (getEnv().ENV === "development" || !(await prisma.whitelistRole.findFirst({ where: { guildId }, select: { id: true } }))) {
+      return { updated: false };
+    }
+    const message = "chore(system): update hours, roles and lists";
+    // The leaderboard as a file of its own is for worlds that were uploaded before it was part of v2.
+    const leaderboard = {
+      path: leaderboardFilePath(guildId),
+      content: `${JSON.stringify(await loadLeaderboard(guildId, FRESH_HOURS_MS))}\n`,
+    };
+    const result = (await this.githubPublisher.ownsV2File(guildId))
+      ? await this.commitWhitelist(guildId, message, [leaderboard])
+      : await inPagesQueue(() => this.githubPublisher.publishFiles(guildId, [leaderboard], message));
+    if (result.updated) {
+      this.lastSystemPublish.set(guildId, Date.now());
+    }
+    return { updated: result.updated };
+  }
+
+  /** For changes that only the v2 file shows, such as a member who shares their hours or stops doing that. */
+  queueSystemPublish(discordId: string): void {
+    for (const guild of bot.guilds.cache.values()) {
+      if (!guild.members.cache.has(discordId)) {continue;}
+      this.systemFiles.delete(guild.id);
+      if (this.systemPublishTimers.has(guild.id)) {continue;}
+      const next = (this.lastSystemPublish.get(guild.id) ?? 0) + SYSTEM_PUBLISH_INTERVAL_MS;
+      const timer = setTimeout(() => {
+        this.systemPublishTimers.delete(guild.id);
+        this.publishSystemFiles(guild.id).catch((error: unknown) => {
+          loggers.bot.warn(`Could not publish the v2 file of ${guild.id}, the hourly run tries again`, error);
+        });
+      }, Math.max(SYSTEM_PUBLISH_DELAY_MS, next - Date.now()));
+      this.systemPublishTimers.set(guild.id, timer);
+    }
+  }
+
+  /**
+   * Publish the whitelist to the configured GitHub repository: v1 and v2 in a single commit, so the fallback never
+   * serves mixed versions. Only the encoded files; the plain text ones are removed.
    * Now checks if content changed before publishing to avoid unnecessary commits.
    */
   async publishWhitelist(guildId: string, commitMessage?: string, force: boolean = false, affectedGuildIds?: string[]): Promise<{
@@ -208,25 +319,14 @@ export class WhitelistManager {
       return { updated: false, reason: 'Content unchanged' };
     }
 
-    const [encodedData, decodedData, v2Raw, v2Encoded] = await Promise.all([
-      this.generation.generateEncodedWhitelist(settingsGuildId),
-      this.generation.generateWhitelistContent(settingsGuildId),
-      this.generation.generateWhitelistContentV2(settingsGuildId),
-      this.generation.generateEncodedWhitelistV2(settingsGuildId),
-    ]);
-    // v1 and v2 files go out in one commit so the GitHub fallback never serves mixed versions.
-    const result = await this.githubPublisher.updateRepositoryWithWhitelist(
-      encodedData,
-      decodedData,
-      commitMessage,
-      settingsGuildId,
-      { encodedData: v2Encoded.encoded, decodedData: v2Raw.content },
-    );
-
+    this.systemFiles.delete(settingsGuildId);
+    const { content: publishedContent, ...result } = await this.commitWhitelist(settingsGuildId, commitMessage);
     // Store the published content for future comparisons
-    if (result.updated) {
-      this.lastPublishedContent.set(settingsGuildId, currentContent);
-      this.lastUpdateTimestamps.set(settingsGuildId, Date.now());      // Purge Cloudflare cache for affected guilds' whitelist URLs
+    this.lastPublishedContent.set(settingsGuildId, publishedContent);
+
+    if (result.updated || force) {
+      this.lastUpdateTimestamps.set(settingsGuildId, Date.now());
+      // Purge Cloudflare cache for affected guilds' whitelist URLs
       const zoneId = process.env.CLOUDFLARE_ZONE_ID ?? "";
       const apiToken = process.env.CLOUDFLARE_API_TOKEN ?? "";
       
@@ -293,8 +393,6 @@ export class WhitelistManager {
             const urls = [
               `https://api.vrcshield.com/api/vrchat/${gid}/whitelist/encoded`,
               `https://api.vrcshield.com/api/vrchat/${gid}/whitelist/v2/encoded`,
-              `https://api.vrcshield.com/api/vrchat/${gid}/whitelist/v2/raw`,
-              `https://api.vrcshield.com/api/vrchat/${gid}/whitelist/raw`,
               `https://api.vrcshield.com/api/vrchat/whitelist/encoded`
             ];
             await purgeCloudflareCache(zoneId, apiToken, urls);

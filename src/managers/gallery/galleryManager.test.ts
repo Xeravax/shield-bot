@@ -1,4 +1,3 @@
-import crypto from "crypto";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GalleryItem } from "../../generated/prisma/index.js";
@@ -16,7 +15,8 @@ function matches(row: Record<string, unknown>, where: Record<string, unknown> = 
       return (want as Array<Record<string, unknown>>).some((part) => matches(row, part));
     }
     if (want && typeof want === "object") {
-      const test = want as { not?: unknown; in?: unknown[] };
+      const test = want as { not?: unknown; in?: unknown[]; lte?: Date };
+      if (test.lte && !((row[key] as Date | null)?.getTime()! <= test.lte.getTime())) {return false;}
       return "in" in test ? test.in!.includes(row[key]) : row[key] !== test.not;
     }
     return row[key] === want;
@@ -55,114 +55,9 @@ vi.mock("../../main.js", () => {
 });
 
 import { GalleryManager, MEMBER_MAX_ITEMS, PUBLISH_INTERVAL_MS } from "./galleryManager.js";
-import { GALLERY_MAX_ITEMS, type GalleryManifest } from "./galleryManifest.js";
-
-/** GitHub's git API in memory, as strict as the real one where that matters here. */
-class FakeGitHub {
-  blobs = new Map<string, Buffer>();
-  trees = new Map<string, Map<string, string>>();
-  commits = new Map<string, { tree: string; parent: string; message: string }>();
-  head = "";
-  extraBytes = 0;
-  failRefUpdates = 0;
-  down = false;
-
-  constructor() {
-    this.push({ "whitelist.txt": "secret list" }, "start");
-  }
-  private sha(value: string | Buffer) {
-    return crypto.createHash("sha1").update(value).digest("hex");
-  }
-  addBlob(content: Buffer) {
-    const sha = this.sha(content);
-    this.blobs.set(sha, content);
-    return sha;
-  }
-  private addTree(files: Map<string, string>) {
-    const sha = this.sha(JSON.stringify([...files].sort()));
-    this.trees.set(sha, files);
-    return sha;
-  }
-  private addCommit(tree: string, parent: string, message: string) {
-    const sha = this.sha(`${tree}${parent}${message}${this.commits.size}`);
-    this.commits.set(sha, { tree, parent, message });
-    return sha;
-  }
-  /** A commit by another part of the bot. */
-  push(files: Record<string, string>, message: string) {
-    const next = new Map(this.files);
-    for (const [path, text] of Object.entries(files)) {
-      next.set(path, this.addBlob(Buffer.from(text)));
-    }
-    this.head = this.addCommit(this.addTree(next), this.head, message);
-  }
-  get files(): Map<string, string> {
-    return this.trees.get(this.commits.get(this.head)?.tree ?? "") ?? new Map();
-  }
-  get log(): string[] {
-    const messages: string[] = [];
-    for (let at = this.head; at; at = this.commits.get(at)!.parent) {
-      messages.unshift(this.commits.get(at)!.message);
-    }
-    return messages;
-  }
-  read(path: string) {
-    return this.blobs.get(this.files.get(path) ?? "");
-  }
-  manifest(root = "gallery") {
-    return JSON.parse(this.read(`${root}/gallery.json`)!.toString()) as GalleryManifest;
-  }
-
-  handle(url: string, init: RequestInit = {}): Response {
-    const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-    if (this.down) {
-      return reply({ message: "Unavailable" }, 503);
-    }
-    const path = url.replace("https://api.github.com/repos/o/r/git/", "");
-    const body = init.body ? JSON.parse(init.body as string) : undefined;
-    const [kind, id = ""] = path.split("?")[0]!.split("/");
-    if (kind === "ref") {
-      return reply({ object: { sha: this.head } });
-    }
-    if (kind === "refs") {
-      if (this.failRefUpdates > 0) {
-        this.failRefUpdates--;
-        this.push({ "whitelist.txt": `changed ${this.failRefUpdates}` }, "whitelist change");
-      }
-      if (this.commits.get(body.sha)!.parent !== this.head) {
-        return reply({ message: "Update is not a fast forward" }, 422);
-      }
-      this.head = body.sha;
-      return reply({});
-    }
-    if (kind === "commits") {
-      return init.method === "POST"
-        ? reply({ sha: this.addCommit(body.tree, body.parents[0], body.message) }, 201)
-        : reply({ tree: { sha: this.commits.get(id)!.tree } });
-    }
-    if (kind === "blobs") {
-      return init.method === "POST"
-        ? reply({ sha: this.addBlob(Buffer.from(body.content, body.encoding)) }, 201)
-        : reply({ content: this.blobs.get(id)!.toString("base64") });
-    }
-    if (init.method !== "POST") {
-      const tree = [...this.trees.get(id)!].map(([p, sha]) => ({ path: p, type: "blob", size: this.blobs.get(sha)!.length }));
-      return reply({ truncated: false, tree: [...tree, { path: "big", type: "blob", size: this.extraBytes }] });
-    }
-    const files = new Map(this.trees.get(body.base_tree)!);
-    for (const entry of body.tree as Array<{ path: string; sha: string | null }>) {
-      if (entry.sha === null ? !files.has(entry.path) : !this.blobs.has(entry.sha)) {
-        return reply({ message: "GitRPC::BadObjectState" }, 422);
-      }
-      if (entry.sha === null) {
-        files.delete(entry.path);
-      } else {
-        files.set(entry.path, entry.sha);
-      }
-    }
-    return reply({ sha: this.addTree(files) }, 201);
-  }
-}
+import { GALLERY_MAX_ITEMS } from "./galleryManifest.js";
+import { setSystemFileSource } from "../system/systemCommit.js";
+import { FakeGitHub } from "../../utility/github/fakeGitHub.js";
 
 describe("GalleryManager", () => {
   let github: FakeGitHub;
@@ -185,6 +80,7 @@ describe("GalleryManager", () => {
       url.startsWith("https://cdn/") ? new Response(new Uint8Array(picture)) : github.handle(url, init));
   });
   afterEach(() => {
+    setSystemFileSource(null);
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
@@ -237,6 +133,30 @@ describe("GalleryManager", () => {
     later();
     await manager.publishAllDue();
     expect(github.log).toHaveLength(3);
+  });
+
+  it("publishes the v2 file with the new list in the same commit", async () => {
+    setSystemFileSource(async (_guild, { gallery }) => ({ path: "v2.txt", content: JSON.stringify(gallery) }));
+    await upload();
+    expect(github.log).toHaveLength(2);
+    expect(JSON.parse(github.read("v2.txt")!.toString())).toEqual(github.manifest());
+    expect(github.manifest().items).toHaveLength(1);
+  });
+
+  it("publishes without the v2 file when that cannot be made", async () => {
+    setSystemFileSource(async () => {
+      throw new Error("no database");
+    });
+    expect((await upload()).published).toBe(true);
+    expect(github.read("v2.txt")).toBeUndefined();
+  });
+
+  it("can leave out what has only just been published", async () => {
+    await upload();
+    const now = Date.now();
+    expect((await manager.getManifest(GID, new Date(now - 60_000))).items).toHaveLength(0);
+    vi.setSystemTime(now + 60_001);
+    expect((await manager.getManifest(GID, new Date(Date.now() - 60_000))).items).toHaveLength(1);
   });
 
   it("does not overwrite a whitelist change that comes in between", async () => {

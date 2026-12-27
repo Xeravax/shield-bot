@@ -289,6 +289,11 @@ export async function getRoleIdsWithNode(
   return roleIds;
 }
 
+/** Role IDs in the guild that the bot gives any permission at all. */
+export async function getRoleIdsWithAnyNode(guildId: string): Promise<string[]> {
+  return [...(await getGuildRoleNodes(guildId)).keys()];
+}
+
 async function getGuildRoleNodes(
   guildId: string,
 ): Promise<Map<string, string[]>> {

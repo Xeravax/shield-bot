@@ -116,7 +116,6 @@ GITHUB_REPO_OWNER=repository_owner
 GITHUB_REPO_NAME=repository_name
 GITHUB_REPO_BRANCH=main
 GITHUB_REPO_ENCODED_FILE_PATH=whitelist.encoded.txt
-GITHUB_REPO_DECODED_FILE_PATH=whitelist.txt
 
 # Git Signing Configuration (optional)
 GIT_SIGN_COMMITS=false
@@ -345,6 +344,16 @@ Key models include:
 - `/whitelist validate [user]` - Validate and cleanup whitelist access
 - `/whitelist stats` - View whitelist statistics
 
+Worlds load the whitelist from `GET /api/vrchat/:guildId/whitelist/v2/encoded`, with `whitelist.encoded.v2.txt` on GitHub
+Pages as fallback for players who do not allow untrusted URLs. It is one file with everything the station reads as text,
+because a world can download one text per 5 seconds: the permissions per name (`users`), the roles of every member and the
+hours of those with a public member card (`members`), and the lists of the posters, leaderboard and gallery. The file on
+GitHub is updated with every whitelist, poster or gallery change, and every hour for the hours and roles.
+`src/managers/whitelist/whitelistGeneration.ts` describes the format.
+
+Both versions are only published encoded. The plain text is for the bot owner: `/dev whitelist-text`. Worlds that were
+uploaded earlier still use `/whitelist/encoded` (v1), `posters.json`, `leaderboard.json` and `gallery.json`.
+
 ### Gallery Commands
 - `/gallery upload <file> [title]` - Upload a picture or video to your own folder (event hosts, trainers and staff)
 - `/gallery upload-shared <file> [title]` - Staff: upload to the folder for everyone
@@ -353,8 +362,9 @@ Key models include:
 
 Files go to `gallery/` in the GitHub Pages repository of the whitelist and are public. They are converted to fit VRChat's
 limits (pictures at most 2048x2048; videos H.264, at most 3 minutes and 25 MB). Videos need `ffmpeg` on the server; the
-Pelican/Pterodactyl Node.js images have it. The list for worlds is `GET /api/vrchat/:guildId/gallery.json`, with
-`gallery/gallery.json` on GitHub Pages as fallback; `src/managers/gallery/galleryManifest.ts` describes how to use it.
+Pelican/Pterodactyl Node.js images have it. The list for worlds is part of the v2 whitelist file, and also a file of its
+own: `GET /api/vrchat/:guildId/gallery.json`, with `gallery/gallery.json` on GitHub Pages as fallback.
+`src/managers/gallery/galleryManifest.ts` describes how to use it.
 Uploads and removals are logged in the "Gallery" thread of the staff log forum (`/settings logging`).
 
 ### VRChat Commands

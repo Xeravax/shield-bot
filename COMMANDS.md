@@ -92,4 +92,5 @@ Uploads and removals are logged in the "Gallery" thread of the staff log forum (
 - `/eval <code>` - Evaluate JavaScript code for debugging
 - `/dev servers` - List all servers (name, owner, member count)
 - `/dev leave-guild <guild_id>` - Make the bot leave a guild by ID
+- `/dev whitelist-text [version] [guild_id]` - Show the whitelist as plain text, only to you. The API and GitHub only have the encoded files
 - `/dev whitelist-reset <confirm> [guild_id] [hold_seconds]` - Clear the whitelist on GitHub and the API, then regenerate it from the database (database is not wiped)
