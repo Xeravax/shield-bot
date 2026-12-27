@@ -77,8 +77,8 @@ export function buildProfileSettingsEmbed(
       {
         name: "Public member card",
         value: memberCardPublicEnabled(prefs)
-          ? "✅ **Enabled** - other members can see your verified MAIN VRChat account, patrol hours this month, and whether you are on leave (end date only, never the reason)."
-          : "❌ **Disabled** - `/user lookup` shows only your Discord identity to others. You can still preview the full card yourself.",
+          ? "✅ **Enabled** - other members can see your verified MAIN VRChat account, patrol hours this month, and whether you are on leave (end date only, never the reason). Your PDA in the station shows your hours this month and in total."
+          : "❌ **Disabled** - `/user lookup` shows only your Discord identity to others, and your PDA in the station cannot show your hours. You can still preview the full card yourself.",
         inline: false,
       },
     )

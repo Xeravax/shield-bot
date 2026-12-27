@@ -3,7 +3,17 @@ import { prisma } from "../../main.js";
 import { loggers } from "../../utility/logger.js";
 import { decrypt } from "../../utility/encryption.js";
 import { getEnv } from "../../config/env.js";
+import type { SystemFileChanges } from "../system/systemCommit.js";
+import { loadSystemParts, type SystemTarget } from "../system/systemData.js";
 import crypto from "crypto";
+
+export type SystemFile = {
+  content: string;
+  /** Of everything except the time, so it stays the same until something changes. */
+  contentHash: string;
+  /** Unix seconds: when this content first appeared. */
+  generatedAt: number;
+};
 
 /**
  * Whitelist content generation and encoding
@@ -12,6 +22,8 @@ export class WhitelistGeneration {
   // Guilds whose generated whitelist is temporarily forced empty (see WhitelistManager.resetAndRegenerate).
   // In-memory only: the database is never touched, and a restart clears it.
   private clearedGuilds: Set<string> = new Set();
+  /** The newest v2 content per guild and target. */
+  private readonly lastSystemFile = new Map<string, { contentHash: string; generatedAt: number }>();
 
   setCleared(guildId: string, cleared: boolean): void {
     if (cleared) {
@@ -224,54 +236,65 @@ export class WhitelistGeneration {
    */
   async generateWhitelistUsersJson(guildId: string): Promise<Record<string, string[]>> {
     const users = await this.getWhitelistUsers(guildId);
-    const map: Record<string, Set<string>> = {};
+    // A Map: names are typed by people, and in a plain object "constructor" would already be there.
+    const map = new Map<string, Set<string>>();
     for (const user of users) {
       const entry = user as { roles?: string[]; vrchatUsername?: string };
       const name = (entry.vrchatUsername || "").trim();
       if (!name) {continue;}
-      const set = map[name] ?? (map[name] = new Set<string>());
+      const set = map.get(name) ?? new Set<string>();
+      map.set(name, set);
       for (const role of entry.roles || []) {
         const r = role.trim().toLowerCase();
         if (r) {set.add(r);}
       }
     }
-    const result: Record<string, string[]> = {};
-    for (const name of Object.keys(map).sort()) {
-      result[name] = Array.from(map[name]).sort();
-    }
-    return result;
+    return Object.fromEntries(
+      [...map].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, permissions]) => [name, [...permissions].sort()]),
+    );
   }
 
-  /**
-   * Encoded v2 whitelist: {"v":2,"generatedAt":<unix seconds>,"users":{...}} wrapped in the same
-   * XOR + checksum + Base64 envelope as v1. contentHash covers only the users, so the changing
-   * generatedAt does not change the ETag.
-   */
+  /** The v2 file as worlds load it: in the same XOR + checksum + Base64 envelope as v1. */
   async generateEncodedWhitelistV2(
     guildId: string,
     now: Date = new Date(),
-  ): Promise<{ encoded: string; contentHash: string }> {
-    const { content, contentHash } = await this.generateWhitelistContentV2(guildId, now);
-    return {
-      encoded: await this.xorEncode(content, guildId),
-      contentHash,
-    };
+    target: SystemTarget = "api",
+    changes: SystemFileChanges = {},
+  ): Promise<{ encoded: string } & Omit<SystemFile, "content">> {
+    const { content, contentHash, generatedAt } = await this.generateWhitelistContentV2(guildId, now, target, changes);
+    return { encoded: await this.xorEncode(content, guildId), contentHash, generatedAt };
   }
 
   /**
-   * Raw (unencoded) v2 whitelist: the plain JSON document that /v2/encoded wraps.
-   * contentHash covers only the users, so the changing generatedAt does not change it.
+   * The v2 file in plain text, with everything the station reads:
+   *   {"v":2,"generatedAt":<unix seconds>,"users":{"Name":["perm"]},"members":…,"posters":…,"leaderboard":…,"gallery":…}
+   * "users" is always there, and other worlds read only that. The other parts (SystemParts) can be missing.
+   * generatedAt says when this content first appeared, not when it was asked for: worlds refuse a file that is older
+   * than the one they have. Never hand this text out without the envelope, except to the bot owner.
    */
   async generateWhitelistContentV2(
     guildId: string,
     now: Date = new Date(),
-  ): Promise<{ content: string; contentHash: string }> {
-    const users = await this.generateWhitelistUsersJson(guildId);
-    const usersJson = JSON.stringify(users);
-    return {
-      content: `{"v":2,"generatedAt":${Math.floor(now.getTime() / 1000)},"users":${usersJson}}`,
-      contentHash: crypto.createHash("sha256").update(usersJson).digest("hex"),
-    };
+    target: SystemTarget = "api",
+    changes: SystemFileChanges = {},
+  ): Promise<SystemFile> {
+    const [users, parts] = await Promise.all([
+      this.generateWhitelistUsersJson(guildId),
+      loadSystemParts(guildId, target, changes),
+    ]);
+    if (this.isCleared(guildId)) {
+      parts.members = { month: "", roles: [], colors: [], list: {} };
+    }
+    const lists = JSON.stringify({ users, ...parts }).slice(1);
+    const contentHash = crypto.createHash("sha256").update(lists).digest("hex");
+    const key = `${guildId}:${target}`;
+    const last = this.lastSystemFile.get(key);
+    const generatedAt = last?.contentHash === contentHash ? last.generatedAt : Math.floor(now.getTime() / 1000);
+    // Anyone can ask for any server; only remember the ones the bot is in, which are those with other parts.
+    if (Object.keys(parts).length > 0) {
+      this.lastSystemFile.set(key, { contentHash, generatedAt });
+    }
+    return { content: `{"v":2,"generatedAt":${generatedAt},${lists}`, contentHash, generatedAt };
   }
 
   /**
@@ -287,7 +310,7 @@ export class WhitelistGeneration {
    * Reads key from database (if guildId provided) or falls back to environment variable
    * @throws Error if no XOR key is configured
    */
-  private async xorEncode(content: string, guildId?: string): Promise<string> {
+  async xorEncode(content: string, guildId?: string): Promise<string> {
     let xorKey: string | null = null;
 
     // Try to get key from database if guildId is provided

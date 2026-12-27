@@ -19,8 +19,22 @@ class GitHubApiError extends Error {
   }
 }
 
-/** The gallery's part of the GitHub Pages repository that also has the whitelist and the posters. */
-export class GalleryRepository {
+export type CommitResult = { updated: boolean; commitSha?: string };
+
+let lastCommit: Promise<unknown> = Promise.resolve();
+
+/**
+ * Commits one after another. The v2 file has parts of everything (whitelist, posters, hours, gallery), and every commit
+ * brings its own copy. So make that copy inside the queue: one that was made earlier would undo the commit before it.
+ */
+export function inPagesQueue<T>(task: () => Promise<T>): Promise<T> {
+  const run = lastCommit.then(task, task);
+  lastCommit = run.catch(() => undefined);
+  return run;
+}
+
+/** The GitHub Pages repository with everything the worlds load: whitelist, posters, leaderboard and gallery. */
+export class PagesRepository {
   constructor(private readonly settings: RepositorySettings) {}
 
   private async request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
@@ -75,10 +89,10 @@ export class GalleryRepository {
   }
 
   /**
-   * One commit with all changes. The whitelist, posters and leaderboard are committed to the same branch: when one of
-   * them comes in between, GitHub refuses ours and it is made again on top of theirs.
+   * One commit with all changes; none when the files are already like this. When another commit comes in between (a
+   * second bot, or somebody on GitHub), GitHub refuses ours and it is made again on top of theirs.
    */
-  async commit(message: string, files: Array<{ path: string; sha: string }>, remove: string[]): Promise<void> {
+  async commit(message: string, files: Array<{ path: string; sha: string }>, remove: string[]): Promise<CommitResult> {
     for (let attempt = 1; ; attempt++) {
       const state = await this.getState();
       const entry = (path: string, sha: string | null) => ({ path, mode: "100644", type: "blob", sha });
@@ -88,11 +102,11 @@ export class GalleryRepository {
         ...remove.filter((path) => state.paths.has(path)).map((path) => entry(path, null)),
       ];
       if (changes.length === 0) {
-        return;
+        return { updated: false };
       }
       const tree = await this.request<{ sha: string }>("trees", "POST", { base_tree: state.treeSha, tree: changes });
       if (tree.sha === state.treeSha) {
-        return;
+        return { updated: false };
       }
       const name = process.env.GIT_AUTHOR_NAME;
       const email = process.env.GIT_AUTHOR_EMAIL;
@@ -104,7 +118,7 @@ export class GalleryRepository {
       });
       try {
         await this.request(`refs/heads/${this.settings.branch}`, "PATCH", { sha: commit.sha, force: false });
-        return;
+        return { updated: true, commitSha: commit.sha };
       } catch (error) {
         const conflict = error instanceof GitHubApiError && (error.status === 422 || error.status === 409);
         if (!conflict || attempt >= COMMIT_ATTEMPTS) {

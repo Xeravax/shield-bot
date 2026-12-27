@@ -12,6 +12,7 @@ import {
   editProfileSettingsMessage,
   MOD_REASON_PING_DISABLE_WARNING,
 } from "../../../../managers/profile/profileSettingsPanel.js";
+import { whitelistManager } from "../../../../managers/whitelist/whitelistManager.js";
 import {
   clearUserTimezone,
   getResolvedUserPreferences,
@@ -178,6 +179,8 @@ export class ProfileSettingsButtonHandlers {
       await updateUserPreferences(discordId, {
         memberCardPublic: !prefs.memberCardPublic,
       });
+      // The hours in the station come from a public file, so they must leave it as well.
+      whitelistManager.queueSystemPublish(discordId);
       await editProfileSettingsMessage(interaction);
     } catch (error) {
       loggers.bot.error("Error toggling public member card preference", error);

@@ -1,5 +1,7 @@
 import { prisma } from "../../main.js";
+import { inPagesQueue } from "../../utility/github/pagesRepository.js";
 import { loggers } from "../../utility/logger.js";
+import { systemFileForCommit } from "../system/systemCommit.js";
 import { GitHubPublisher } from "../whitelist/githubPublisher.js";
 import {
   createFramedPosterJpeg,
@@ -139,6 +141,18 @@ export class PosterManager {
     return this.githubPublisher.getPosterRepoSettings(guildId);
   }
 
+  /** A changed list also goes into the v2 file, in the same commit. */
+  private publish(
+    options: Parameters<GitHubPublisher["updateRepositoryWithPosterFiles"]>[0] & { guildId: string },
+  ): ReturnType<GitHubPublisher["updateRepositoryWithPosterFiles"]> {
+    return inPagesQueue(async () =>
+      this.githubPublisher.updateRepositoryWithPosterFiles({
+        ...options,
+        systemFile: options.posterJson === undefined ? null : await systemFileForCommit(options.guildId),
+      }),
+    );
+  }
+
   imagePublicUrl(owner: string, repo: string, imageFile: string): string {
     return posterImagePublicUrl(owner, repo, imageFile);
   }
@@ -215,7 +229,7 @@ export class PosterManager {
     const jpeg = await createFramedPosterJpeg(options.image, options.mimeType, JOTM_IMAGE_SIZE);
 
     return withPublishLock(async () => {
-      const publish = await this.githubPublisher.updateRepositoryWithPosterFiles({
+      const publish = await this.publish({
         guildId: gid,
         imageFile: JOTM_IMAGE_FILE,
         jpegBytes: jpeg,
@@ -310,7 +324,7 @@ export class PosterManager {
       const manifest = await this.getManifest(gid);
       const posterJson = `${JSON.stringify(manifest, null, 2)}\n`;
 
-      const publish = await this.githubPublisher.updateRepositoryWithPosterFiles({
+      const publish = await this.publish({
         guildId: gid,
         posterJson,
         imageFile,
@@ -423,7 +437,7 @@ export class PosterManager {
       const posterJson = `${JSON.stringify(manifest, null, 2)}\n`;
 
       // Metadata only — never touch existing JPEG files.
-      const publish = await this.githubPublisher.updateRepositoryWithPosterFiles({
+      const publish = await this.publish({
         guildId: gid,
         posterJson,
         commitMessage:
@@ -455,7 +469,7 @@ export class PosterManager {
       const posterJson = `${JSON.stringify(manifest, null, 2)}\n`;
 
       // JSON only — existing FRAME_*.jpg stay as-is on GitHub.
-      const publish = await this.githubPublisher.updateRepositoryWithPosterFiles({
+      const publish = await this.publish({
         guildId: gid,
         posterJson,
         commitMessage:
@@ -502,7 +516,7 @@ export class PosterManager {
       }
 
       // Files first: if GitHub fails, the DB still points at files that exist.
-      await this.githubPublisher.updateRepositoryWithPosterFiles({
+      await this.publish({
         guildId: gid,
         copies: copied.map(({ from, to }) => ({ from, to })),
         commitMessage: `chore(posters): copy ${copied.length} poster(s) to numbered FRAME_{slot}.jpg`,
@@ -520,7 +534,7 @@ export class PosterManager {
       });
 
       const manifest = await this.getManifest(gid);
-      const publish = await this.githubPublisher.updateRepositoryWithPosterFiles({
+      const publish = await this.publish({
         guildId: gid,
         posterJson: `${JSON.stringify(manifest, null, 2)}\n`,
         commitMessage: `chore(posters): numbered poster files v${state.version}`,
@@ -578,7 +592,7 @@ export class PosterManager {
       const manifest = await this.getManifest(gid);
       const posterJson = `${JSON.stringify(manifest, null, 2)}\n`;
 
-      const publish = await this.githubPublisher.updateRepositoryWithPosterFiles({
+      const publish = await this.publish({
         guildId: gid,
         posterJson,
         commitMessage: `chore(posters): seed official FRAME_* metadata v${state.version}`,

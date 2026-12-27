@@ -310,23 +310,16 @@ export class WhitelistGitHubSettingsCommand {
 
   @Slash({
     name: "gh-paths",
-    description: "Set the file paths for encoded and decoded whitelist files",
+    description: "Set the file path for the encoded whitelist file",
   })
   async setGitHubPaths(
     @SlashOption({
       name: "encoded",
-      description: "Path for encoded whitelist file",
+      description: "Path for encoded whitelist file (v2 gets .v2 before the extension)",
       type: ApplicationCommandOptionType.String,
       required: false,
     })
     encoded: string | undefined,
-    @SlashOption({
-      name: "decoded",
-      description: "Path for decoded whitelist file",
-      type: ApplicationCommandOptionType.String,
-      required: false,
-    })
-    decoded: string | undefined,
     interaction: CommandInteraction,
   ): Promise<void> {
     try {
@@ -342,47 +335,36 @@ export class WhitelistGitHubSettingsCommand {
         where: { guildId: interaction.guildId },
       });
 
-      if (!encoded && !decoded) {
+      if (!encoded) {
         // Show current settings
         const currentEncoded = settings?.whitelistGitHubEncodedPath || "whitelist.encoded.txt (default)";
-        const currentDecoded = settings?.whitelistGitHubDecodedPath || "whitelist.txt (default)";
         await interaction.reply({
-          content: `ℹ️ File paths:\n**Encoded:** \`${currentEncoded}\`\n**Decoded:** \`${currentDecoded}\``,
+          content: `ℹ️ File path:\n**Encoded:** \`${currentEncoded}\``,
           flags: MessageFlags.Ephemeral,
         });
         return;
       }
 
-      // Update the settings
-      const updateData: { whitelistGitHubEncodedPath?: string; whitelistGitHubDecodedPath?: string } = {};
-      if (encoded !== undefined) {
-        updateData.whitelistGitHubEncodedPath = encoded;
-      }
-      if (decoded !== undefined) {
-        updateData.whitelistGitHubDecodedPath = decoded;
-      }
-
+      // Update the setting
       await prisma.guildSettings.upsert({
         where: { guildId: interaction.guildId },
-        update: updateData,
+        update: { whitelistGitHubEncodedPath: encoded },
         create: {
           guildId: interaction.guildId,
-          ...updateData,
+          whitelistGitHubEncodedPath: encoded,
         },
       });
 
-      const updatedEncoded = encoded ?? settings?.whitelistGitHubEncodedPath ?? "whitelist.encoded.txt (default)";
-      const updatedDecoded = decoded ?? settings?.whitelistGitHubDecodedPath ?? "whitelist.txt (default)";
       await patrolTimer.logCommandUsage(
         interaction.guildId,
         "settings-whitelist-gh-paths",
         interaction.user.id,
         undefined,
-        `encoded: ${updatedEncoded}, decoded: ${updatedDecoded}`,
+        `encoded: ${encoded}`,
       );
 
       await interaction.reply({
-        content: `✅ File paths updated:\n**Encoded:** \`${updatedEncoded}\`\n**Decoded:** \`${updatedDecoded}\``,
+        content: `✅ File path updated:\n**Encoded:** \`${encoded}\``,
         flags: MessageFlags.Ephemeral,
       });
     } catch (error: unknown) {
@@ -552,7 +534,6 @@ export class WhitelistGitHubSettingsCommand {
       const repo = settings?.whitelistGitHubRepo || "Not set";
       const branch = settings?.whitelistGitHubBranch || "main (default)";
       const encodedPath = settings?.whitelistGitHubEncodedPath || "whitelist.encoded.txt (default)";
-      const decodedPath = settings?.whitelistGitHubDecodedPath || "whitelist.txt (default)";
 
       const embed = new EmbedBuilder()
         .setTitle("🔧 Whitelist GitHub Settings")
@@ -562,7 +543,6 @@ export class WhitelistGitHubSettingsCommand {
           { name: "Repository", value: `${owner}/${repo}`, inline: true },
           { name: "Branch", value: `\`${branch}\``, inline: true },
           { name: "Encoded Path", value: `\`${encodedPath}\``, inline: true },
-          { name: "Decoded Path", value: `\`${decodedPath}\``, inline: true },
           { name: "XOR Key", value: `\`${xorKey}\``, inline: true },
         )
         .setFooter({ text: "S.H.I.E.L.D. Bot - Whitelist Settings" })
