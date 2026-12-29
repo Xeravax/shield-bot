@@ -300,9 +300,7 @@ export class GitHubPublisher {
         (async () => {
           try {
             const announcements = await prisma.announcement.findMany({
-              orderBy: {
-                createdAt: "asc",
-              },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               select: {
                 content: true,
               },
@@ -316,9 +314,7 @@ export class GitHubPublisher {
         (async () => {
           try {
             const responses = await prisma.spinTheBottleResponse.findMany({
-              orderBy: {
-                createdAt: "asc",
-              },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               select: {
                 content: true,
               },

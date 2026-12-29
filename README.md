@@ -137,6 +137,9 @@ npx prisma generate
 
 # Run migrations to create database schema
 npx prisma migrate deploy
+
+# Optional: add the standard announcements and Spin The Wheel answers of the rooftop world
+npx prisma db seed
 ```
 
 For development with schema changes:

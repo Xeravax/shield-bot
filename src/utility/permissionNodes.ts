@@ -133,8 +133,8 @@ export const PERMISSION_NODE_REGISTRY: Record<
   ],
   rooftop: [
     { node: "rooftop.command.force-update", description: "/rooftop force-update - force update rooftop files on GitHub" },
-    { node: "rooftop.command.announcement", description: "/rooftop announcement - add a rooftop announcement" },
-    { node: "rooftop.command.spinthebottle", description: "/rooftop spin-the-bottle - add a spin the bottle response" },
+    { node: "rooftop.command.announcement", description: "/rooftop announcement|announcement-list|announcement-remove - manage the rooftop announcements" },
+    { node: "rooftop.command.spinthebottle", description: "/rooftop wheel|wheel-list|wheel-remove - manage the Spin The Wheel answers" },
   ],
   posters: [
     { node: "posters.command.set", description: "/poster set|set-group - upload/replace a poster or set its VRChat group id" },
