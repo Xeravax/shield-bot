@@ -42,7 +42,7 @@ export class RooftopCommands {
         });
       } else {
         await interaction.editReply({
-          content: "❌ Failed to update rooftop files on GitHub.",
+          content: "✅ The rooftop files on GitHub were already up to date.",
         });
       }
     } catch (error: unknown) {

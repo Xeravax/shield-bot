@@ -3,7 +3,7 @@ import { decrypt } from "../../utility/encryption.js";
 import { getEnv } from "../../config/env.js";
 import { loggers } from "../../utility/logger.js";
 import { purgeCloudflareCache } from "../../utility/cloudflare/purgeCache.js";
-import { PagesRepository } from "../../utility/github/pagesRepository.js";
+import { inPagesQueue, PagesRepository } from "../../utility/github/pagesRepository.js";
 import type { RepositoryFile } from "../system/systemCommit.js";
 
 /** "whitelist.txt" -> "whitelist.v2.txt"; a path without an extension gets ".v2" appended. */
@@ -241,8 +241,9 @@ export class GitHubPublisher {
 
       return Array.from(usernames).sort();
     } catch (error) {
-      console.error(`Error getting users by permission ${permission}:`, error);
-      return [];
+      // An empty list would take the role away from everyone in the world: publish nothing instead.
+      loggers.bot.error(`Error getting users by permission ${permission}`, error);
+      throw error;
     }
   }
 
@@ -277,8 +278,9 @@ export class GitHubPublisher {
       this.getRooftopTierUsernames(["rooftop_vipplus"], guildId),
       this.getRooftopTierUsernames(["rooftop_vip"], guildId),
       this.getRooftopTierUsernames(["rooftop_dj"], guildId),
-    ]).then(([staffplus, staff, vipplus, vip, dj]) =>
-      JSON.stringify({ staffplus, staff, vipplus, vip, dj }, null, 1),
+      this.getRooftopTierUsernames(["rooftop_announce"], guildId),
+    ]).then(([staffplus, staff, vipplus, vip, dj, announce]) =>
+      JSON.stringify({ staffplus, staff, vipplus, vip, dj, announce }, null, 1),
     );
   }
 
@@ -307,8 +309,8 @@ export class GitHubPublisher {
             });
             return announcements.map((announcement) => announcement.content).join("\n");
           } catch (error) {
-            console.error("Error getting announcements:", error);
-            return "";
+            loggers.bot.error("Error getting announcements", error);
+            throw error;
           }
         })(),
         (async () => {
@@ -323,8 +325,8 @@ export class GitHubPublisher {
             });
             return responses.map((response) => response.content).join("\n");
           } catch (error) {
-            console.error("Error getting spin the bottle responses:", error);
-            return "";
+            loggers.bot.error("Error getting spin the bottle responses", error);
+            throw error;
           }
         })(),
       ]);
@@ -338,8 +340,7 @@ export class GitHubPublisher {
   }
 
   /**
-   * Update GitHub repository with all rooftop files in a single commit.
-   * Reads settings from database (if guildId provided) or falls back to environment variables.
+   * Puts all rooftop files in the repository with one commit, or none when they are already like this.
    */
   async updateRepositoryWithRooftopFiles(
     guildId: string,
@@ -347,139 +348,25 @@ export class GitHubPublisher {
   ): Promise<{
     updated: boolean;
     commitSha?: string;
-    paths?: string[];
-    branch?: string;
+    paths: string[];
+    branch: string;
   }> {
-    const { token, owner, repo, branch } = await this.getGitHubSettings(guildId);
-
-    const apiBase = `https://api.github.com`;
-
-    const gh = async (path: string, init?: RequestInit) => {
-      const res = await fetch(`${apiBase}${path}`, {
-        ...init,
-        headers: {
-          Accept: "application/vnd.github+json",
-          Authorization: `Bearer ${token}`,
-          "X-GitHub-Api-Version": "2022-11-28",
-          "Content-Type": "application/json",
-          ...(init?.headers || {}),
-        },
-      } as RequestInit);
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(
-          `GitHub API error ${res.status} ${res.statusText}: ${text}`,
-        );
-      }
-      return res.json();
-    };
-
-    // Generate all rooftop file contents
-    const files = await this.generateRooftopFiles(guildId);
-
-    // Step 1: Get latest commit on branch
-    const ref = await gh(`/repos/${owner}/${repo}/git/refs/heads/${branch}`);
-    const latestCommitSha = (ref as { object?: { sha?: string } })?.object?.sha;
-    if (!latestCommitSha)
-      {throw new Error("Failed to resolve latest commit sha");}
-
-    // Step 2: Get base tree of that commit
-    const latestCommit = await gh(
-      `/repos/${owner}/${repo}/git/commits/${latestCommitSha}`,
-    );
-    const baseTreeSha = (latestCommit as { tree?: { sha?: string } })?.tree?.sha;
-    if (!baseTreeSha) {throw new Error("Failed to resolve base tree sha");}
-
-    // Step 3: Create blobs for all files
-    const fileData = [
-      { path: "rooftop/permissions.json", content: files.permissionsJson },
-      { path: "rooftop/announcement.txt", content: files.announcement },
-      { path: "rooftop/announcements.txt", content: files.announcements },
-      { path: "rooftop/spinthebottle.txt", content: files.spinthebottle },
-    ];
-
-    const blobShas = await Promise.all(
-      fileData.map((file) =>
-        gh(`/repos/${owner}/${repo}/git/blobs`, {
-          method: "POST",
-          body: JSON.stringify({ content: file.content, encoding: "utf-8" }),
-        }).then((blob) => {
-          const sha = (blob as { sha?: string })?.sha;
-          if (!sha) {throw new Error(`Failed to create blob for ${file.path}`);}
-          return { path: file.path, sha };
-        }),
-      ),
-    );
-
-    // Step 4: Create a new tree with all updated files
-    const newTree = await gh(`/repos/${owner}/${repo}/git/trees`, {
-      method: "POST",
-      body: JSON.stringify({
-        base_tree: baseTreeSha,
-        tree: blobShas.map(({ path, sha }) => ({
-          path,
-          mode: "100644",
-          type: "blob",
-          sha,
-        })),
-      }),
-    });
-    const newTreeSha = (newTree as { sha?: string })?.sha;
-    if (!newTreeSha) {throw new Error("Failed to create new tree");}
-
-    // Step 5: Create a new commit
-    const message =
-      commitMessage?.trim() && commitMessage.length > 0
-        ? commitMessage
-        : `chore(rooftop): update rooftop files at ${new Date().toISOString()}`;
-
-    // Optional author/committer identity
-    const authorName = process.env.GIT_AUTHOR_NAME || undefined;
-    const authorEmail = process.env.GIT_AUTHOR_EMAIL || undefined;
-    const committerName = process.env.GIT_COMMITTER_NAME || authorName;
-    const committerEmail = process.env.GIT_COMMITTER_EMAIL || authorEmail;
-    const nowIso = new Date().toISOString();
-
-    const author =
-      authorName && authorEmail
-        ? { name: authorName, email: authorEmail, date: nowIso }
-        : undefined;
-    const committer =
-      committerName && committerEmail
-        ? { name: committerName, email: committerEmail, date: nowIso }
-        : undefined;
-
-    const commitBody: {
-      message: string;
-      tree: string;
-      parents: string[];
-      author?: { name: string; email: string; date: string };
-      committer?: { name: string; email: string; date: string };
-    } = {
-      message,
-      tree: newTreeSha,
-      parents: [latestCommitSha],
-    };
-    if (author) {
-      commitBody.author = author;
-    }
-    if (committer) {
-      commitBody.committer = committer;
-    }
-
-    const newCommit = await gh(`/repos/${owner}/${repo}/git/commits`, {
-      method: "POST",
-      body: JSON.stringify(commitBody),
-    });
-    const newCommitSha = (newCommit as { sha?: string })?.sha;
-    if (!newCommitSha) {throw new Error("Failed to create new commit");}
-
-    // Step 6: Update branch reference
-    await gh(`/repos/${owner}/${repo}/git/refs/heads/${branch}`, {
-      method: "PATCH",
-      body: JSON.stringify({ sha: newCommitSha, force: false }),
+    // Made inside the queue: a copy made earlier could put back a role that was taken away in the meantime.
+    const result = await inPagesQueue(async () => {
+      const files = await this.generateRooftopFiles(guildId);
+      return this.publishFiles(
+        guildId,
+        [
+          { path: "rooftop/permissions.json", content: files.permissionsJson },
+          { path: "rooftop/announcement.txt", content: files.announcement },
+          { path: "rooftop/announcements.txt", content: files.announcements },
+          { path: "rooftop/spinthebottle.txt", content: files.spinthebottle },
+        ],
+        commitMessage?.trim() || `chore(rooftop): update rooftop files at ${new Date().toISOString()}`,
+      );
     });
 
+    // Also without a commit: the API can still have an old answer in the cache.
     const zoneId = process.env.CLOUDFLARE_ZONE_ID ?? "";
     const apiToken = process.env.CLOUDFLARE_API_TOKEN ?? "";
     if (zoneId && apiToken) {
@@ -493,12 +380,7 @@ export class GitHubPublisher {
       }
     }
 
-    return {
-      updated: true,
-      commitSha: newCommitSha,
-      paths: fileData.map((f) => f.path),
-      branch,
-    };
+    return result;
   }
 
   /**

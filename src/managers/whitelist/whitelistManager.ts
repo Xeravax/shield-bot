@@ -573,70 +573,15 @@ export class WhitelistManager {
     }, this.BATCH_DELAY_MS);
   }
 
-  /**
-   * Check if any of the updated users have rooftop permissions
-   */
-  private async checkForRooftopPermissionChanges(
-    discordIds: string[],
-    guildId: string,
-  ): Promise<boolean> {
-    try {
-      const rooftopPermissions = [
-        "rooftop_announce",
-        "rooftop_dj",
-        "rooftop_bouncer",
-        "rooftop_staffplus",
-        "rooftop_staff",
-        "rooftop_vip",
-        "rooftop_vipplus",
-      ];
-
-      const entries = await prisma.whitelistEntry.findMany({
-        where: {
-          user: {
-            discordId: {
-              in: discordIds,
-            },
-          },
-          guildId: guildId,
-        },
-        select: {
-          roleAssignments: {
-            where: {
-              OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-            },
-            select: {
-              role: {
-                select: {
-                  permissions: true,
-                },
-              },
-            },
-          },
-        },
-      });
-
-      for (const entry of entries) {
-        for (const assignment of entry.roleAssignments) {
-          if (assignment.role.permissions) {
-            const permissionList = assignment.role.permissions
-              .split(",")
-              .map((p: string) => p.trim());
-            if (
-              rooftopPermissions.some((rooftopPerm) =>
-                permissionList.includes(rooftopPerm),
-              )
-            ) {
-              return true;
-            }
-          }
-        }
-      }
-      return false;
-    } catch (error) {
-      loggers.bot.warn("Error checking for rooftop permission changes", error);
-      return false;
-    }
+  /** Whether this server gives rooftop permissions at all. Other servers must not replace the rooftop files. */
+  private async hasRooftopRoles(guildId: string): Promise<boolean> {
+    const roles = await prisma.whitelistRole.findMany({
+      where: { guildId },
+      select: { permissions: true },
+    });
+    return roles.some((role) =>
+      (role.permissions ?? "").split(",").some((permission) => permission.trim().startsWith("rooftop_")),
+    );
   }
 
   /**
@@ -751,24 +696,13 @@ export class WhitelistManager {
         await this.publishWhitelist(gid, message, false, [gid]);
       }
 
-      // Check if any rooftop permissions were updated and publish rooftop files if needed
-      // Check for each affected guild
-      let hasRooftopChanges = false;
+      // Every time, not only when the users have a rooftop permission now: somebody who just lost one has to go from
+      // the file as well. Nothing is committed when the files stay the same.
       for (const gid of finalAffectedGuildIds) {
-        const hasChanges = await this.checkForRooftopPermissionChanges(users, gid);
-        if (hasChanges) {
-          hasRooftopChanges = true;
-          break;
-        }
-      }
-      if (hasRooftopChanges) {
-        loggers.bot.info("Rooftop permissions changed, updating rooftop files");
         try {
-          // Use first affected guild for rooftop files
-          const rooftopGuildId = finalAffectedGuildIds.length > 0 ? finalAffectedGuildIds[0] : undefined;
-          if (rooftopGuildId) {
+          if (await this.hasRooftopRoles(gid)) {
             await this.githubPublisher.updateRepositoryWithRooftopFiles(
-              rooftopGuildId,
+              gid,
               `chore(rooftop): update rooftop files after whitelist change`,
             );
           }
