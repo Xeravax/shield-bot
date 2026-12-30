@@ -68,6 +68,44 @@ describe("PosterManager numbered files", () => {
     expect(result.imageUrl).toContain("/posters/FRAME_2.jpg");
   });
 
+  it("publishes a tall rooftop picture with every upload", async () => {
+    const { manager, update } = setup();
+    db.posterFindUnique.mockResolvedValue({ slot: 2, slug: "kus", title: "KUS", groupId: "" });
+    db.posterFindMany.mockResolvedValue([{ slot: 2, slug: "kus", title: "KUS", enabled: true, imageFile: "FRAME_2.jpg", groupId: "" }]);
+    const image = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#fff" } }).png().toBuffer();
+
+    await manager.setPoster({ guildId: GID, slot: 2, image, mimeType: "image/png", updatedBy: "1" });
+
+    const args = update.mock.calls[0][0] as { rooftopImage: { file: string; jpegBytes: Buffer } };
+    expect(args.rooftopImage.file).toBe("FRAME_2.jpg");
+    const meta = await sharp(args.rooftopImage.jpegBytes).metadata();
+    expect([meta.width, meta.height]).toEqual([1334, 2048]);
+  });
+
+  it("replaces only the rooftop picture, with a new list version", async () => {
+    const { manager, update } = setup();
+    db.posterFindUnique.mockResolvedValue({ slot: 2 });
+    db.posterFindMany.mockResolvedValue([{ slot: 2, slug: "kus", title: "KUS", enabled: true, imageFile: "FRAME_2.jpg", groupId: "" }]);
+    const image = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#fff" } }).png().toBuffer();
+
+    const result = await manager.setRooftopPicture({ guildId: GID, slot: 2, image, mimeType: "image/png", updatedBy: "1" });
+
+    const args = update.mock.calls[0][0] as { imageFile?: string; posterJson: string; rooftopImage: { file: string } };
+    expect(args.imageFile).toBeUndefined();
+    expect(args.rooftopImage.file).toBe("FRAME_2.jpg");
+    expect(JSON.parse(args.posterJson).version).toBe(31);
+    expect(db.stateUpdate).toHaveBeenCalledTimes(1);
+    expect(result.imageUrl).toBe("https://izuna-chan.github.io/Station_Whitelists/rooftop/posters/FRAME_2.jpg");
+  });
+
+  it("refuses a rooftop picture for a slot without a poster", async () => {
+    const { manager, update } = setup();
+    db.posterFindUnique.mockResolvedValue(null);
+    const image = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#fff" } }).png().toBuffer();
+    await expect(manager.setRooftopPicture({ guildId: GID, slot: 12, image, updatedBy: "1" })).rejects.toThrow(/poster set/);
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it("uploads to a new high slot without a legacy copy", async () => {
     const { manager, update } = setup();
     db.posterFindUnique.mockResolvedValue(null);

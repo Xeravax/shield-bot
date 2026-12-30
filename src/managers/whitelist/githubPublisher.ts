@@ -1,3 +1,4 @@
+import { ROOFTOP_POSTERS_IMAGE_DIR } from "../posters/posterManifest.js";
 import { prisma } from "../../main.js";
 import { decrypt } from "../../utility/encryption.js";
 import { getEnv } from "../../config/env.js";
@@ -406,6 +407,8 @@ export class GitHubPublisher {
       jpegBytes?: Buffer;
       /** Extra filenames that receive the same JPEG (legacy named files for old world uploads). */
       extraImageFiles?: string[];
+      /** Tall version for the rooftop, under rooftop/posters/. */
+      rooftopImage?: { file: string; jpegBytes: Buffer };
       /** Copy existing files inside station/posters/ (re-uses the blob; nothing is re-uploaded). */
       copies?: Array<{ from: string; to: string }>;
       /** The v2 file with this list in it. */
@@ -506,6 +509,14 @@ export class GitHubPublisher {
           encoding: "base64",
         });
       }
+    }
+
+    if (options.rooftopImage) {
+      fileData.push({
+        path: `${ROOFTOP_POSTERS_IMAGE_DIR}/${options.rooftopImage.file}`,
+        content: options.rooftopImage.jpegBytes.toString("base64"),
+        encoding: "base64",
+      });
     }
 
     // Copies point the new path at the existing blob: one tree entry, no upload.
