@@ -11,6 +11,8 @@ export const POSTER_MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 /** Background scale 200% + blur intensity 20 (squareimage.run blurred-frame). */
 const BACKGROUND_SCALE = 2;
 const BLUR_SIGMA = 20;
+/** The bars are thin there and next to the same text, which stayed readable at 20. */
+const ROOFTOP_BLUR_SIGMA = 90;
 const ALLOWED_MIME = new Set([
   "image/jpeg",
   "image/jpg",
@@ -49,7 +51,7 @@ export function assertAllowedPosterUpload(
 
 /** The same frame, for the tall posters of the rooftop. */
 export function createRooftopPosterJpeg(input: Buffer, mimeType?: string | null): Promise<Buffer> {
-  return createFramedPosterJpeg(input, mimeType, ROOFTOP_POSTER_WIDTH, ROOFTOP_POSTER_HEIGHT);
+  return createFramedPosterJpeg(input, mimeType, ROOFTOP_POSTER_WIDTH, ROOFTOP_POSTER_HEIGHT, ROOFTOP_BLUR_SIGMA);
 }
 
 /**
@@ -63,6 +65,7 @@ export async function createFramedPosterJpeg(
   mimeType?: string | null,
   width: number = POSTER_OUTPUT_SIZE,
   height: number = width,
+  blurSigma: number = BLUR_SIGMA,
 ): Promise<Buffer> {
   assertAllowedPosterUpload(input, mimeType);
 
@@ -78,7 +81,7 @@ export async function createFramedPosterJpeg(
   const background = await sharp(input, { failOn: "none" })
     .rotate()
     .resize(bgWidth, bgHeight, { fit: "cover", position: "centre" })
-    .blur(BLUR_SIGMA)
+    .blur(blurSigma)
     .modulate({ brightness: 0.85 })
     .jpeg({ quality: 92, mozjpeg: true })
     .toBuffer();
