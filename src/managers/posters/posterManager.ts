@@ -5,6 +5,7 @@ import { systemFileForCommit } from "../system/systemCommit.js";
 import { GitHubPublisher } from "../whitelist/githubPublisher.js";
 import {
   createFramedPosterJpeg,
+  createRooftopPosterJpeg,
   PosterFrameError,
 } from "./posterFrame.js";
 import {
@@ -20,6 +21,7 @@ import {
   posterSlotImageFile,
   POSTERS_LEGACY_DUAL_WRITE,
   POSTERS_MAX_SLOTS,
+  rooftopPosterPublicUrl,
   slugifyPosterId,
   type PosterManifest,
 } from "./posterManifest.js";
@@ -261,6 +263,7 @@ export class PosterManager {
     const gid = assertGuildId(options.guildId);
     this.assertSlot(options.slot);
     const jpeg = await createFramedPosterJpeg(options.image, options.mimeType);
+    const rooftopJpeg = await createRooftopPosterJpeg(options.image, options.mimeType);
 
     return withPublishLock(async () => {
       await this.ensureSeeded(gid);
@@ -331,6 +334,7 @@ export class PosterManager {
         jpegBytes: jpeg,
         // Old world uploads still bake the named file for slots 0–6.
         extraImageFiles: legacyFile ? [legacyFile] : undefined,
+        rooftopImage: { file: imageFile, jpegBytes: rooftopJpeg },
         commitMessage:
           options.commitMessage ??
           `chore(posters): set ${imageFile} (slot ${options.slot}) v${state.version}`,
@@ -345,6 +349,56 @@ export class PosterManager {
       return {
         manifest,
         imageUrl,
+        commitSha: publish.commitSha,
+      };
+    });
+  }
+
+  /**
+   * Another picture for a slot on the rooftop only, for example a larger or tall version of the
+   * poster. The station keeps its own. The next /poster set for the slot replaces both.
+   */
+  async setRooftopPicture(options: {
+    guildId: string;
+    slot: number;
+    image: Buffer;
+    mimeType?: string | null;
+    updatedBy: string;
+  }): Promise<{ manifest: PosterManifest; imageUrl: string; commitSha?: string }> {
+    const gid = assertGuildId(options.guildId);
+    this.assertSlot(options.slot);
+    const jpegBytes = await createRooftopPosterJpeg(options.image, options.mimeType);
+
+    return withPublishLock(async () => {
+      await this.ensureSeeded(gid);
+      const existing = await prisma.communityPoster.findUnique({
+        where: { guildId_slot: { guildId: gid, slot: options.slot } },
+      });
+      if (!existing) {
+        throw new PosterValidationError(
+          `Slot ${options.slot} has no poster yet. Use /poster set first.`,
+        );
+      }
+
+      // The worlds load pictures again only for a new list version.
+      const state = await prisma.communityPosterState.update({
+        where: { guildId: gid },
+        data: { version: { increment: 1 } },
+      });
+      const manifest = await this.getManifest(gid);
+      const file = posterSlotImageFile(options.slot);
+      const publish = await this.publish({
+        guildId: gid,
+        posterJson: `${JSON.stringify(manifest, null, 2)}\n`,
+        rooftopImage: { file, jpegBytes },
+        commitMessage: `chore(posters): rooftop picture for slot ${options.slot} v${state.version} (by ${options.updatedBy})`,
+      });
+
+      const { owner, repo } = await this.resolveRepo(gid);
+      loggers.bot.info(`Rooftop picture ${file} published for guild ${gid} (v${state.version}, commit ${publish.commitSha})`);
+      return {
+        manifest,
+        imageUrl: rooftopPosterPublicUrl(owner, repo, file),
         commitSha: publish.commitSha,
       };
     });

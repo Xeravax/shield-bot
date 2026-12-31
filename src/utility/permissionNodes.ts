@@ -133,11 +133,11 @@ export const PERMISSION_NODE_REGISTRY: Record<
   ],
   rooftop: [
     { node: "rooftop.command.force-update", description: "/rooftop force-update - force update rooftop files on GitHub" },
-    { node: "rooftop.command.announcement", description: "/rooftop announcement - add a rooftop announcement" },
-    { node: "rooftop.command.spinthebottle", description: "/rooftop spin-the-bottle - add a spin the bottle response" },
+    { node: "rooftop.command.announcement", description: "/rooftop announcement|announcement-list|announcement-remove - manage the rooftop announcements" },
+    { node: "rooftop.command.spinthebottle", description: "/rooftop wheel|wheel-list|wheel-remove - manage the Spin The Wheel answers" },
   ],
   posters: [
-    { node: "posters.command.set", description: "/poster set|set-group - upload/replace a poster or set its VRChat group id" },
+    { node: "posters.command.set", description: "/poster set|rooftop-picture|set-group - upload/replace a poster (station and rooftop) or set its VRChat group id" },
     { node: "posters.command.disable", description: "/poster disable - disable a poster slot without deleting the JPEG" },
     { node: "posters.command.enable", description: "/poster enable - re-enable a poster slot" },
     { node: "posters.command.list", description: "/poster list - list poster slots and public URLs" },

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import sharp from "sharp";
 import {
   createFramedPosterJpeg,
+  createRooftopPosterJpeg,
   PosterFrameError,
   POSTER_OUTPUT_SIZE,
 } from "./posterFrame.js";
@@ -33,6 +34,12 @@ describe("createFramedPosterJpeg", () => {
     expect(meta.format).toBe("jpeg");
     expect(meta.width).toBe(POSTER_OUTPUT_SIZE);
     expect(meta.height).toBe(POSTER_OUTPUT_SIZE);
+  });
+
+  it("makes a tall rooftop picture that VRChat accepts from a larger upload", async () => {
+    const input = await sharp({ create: { width: 2564, height: 3624, channels: 3, background: "#80f020" } }).jpeg().toBuffer();
+    const meta = await sharp(await createRooftopPosterJpeg(input, "image/jpeg")).metadata();
+    expect([meta.width, meta.height]).toEqual([1334, 2048]);
   });
 
   it("rejects empty uploads", async () => {

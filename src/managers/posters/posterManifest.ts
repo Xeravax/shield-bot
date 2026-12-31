@@ -30,6 +30,11 @@ export const POSTERS_TITLE_MAX_LENGTH = 40;
 export const POSTERS_STATION_PREFIX = "station";
 export const POSTERS_JSON_PATH = `${POSTERS_STATION_PREFIX}/poster.json`;
 export const POSTERS_IMAGE_DIR = `${POSTERS_STATION_PREFIX}/posters`;
+/**
+ * Tall version of every slot for the frames on the rooftop, same file names. That world follows
+ * station/poster.json too and falls back to the square file when a slot has no tall one.
+ */
+export const ROOFTOP_POSTERS_IMAGE_DIR = "rooftop/posters";
 
 /**
  * LEGACY named files baked into older Station uploads (slots 0–6), and the default
@@ -243,6 +248,10 @@ export function posterImagePublicUrl(
   imageFile: string,
 ): string {
   return `${posterPublicBaseUrl(owner, repo)}/posters/${imageFile}`;
+}
+
+export function rooftopPosterPublicUrl(owner: string, repo: string, imageFile: string): string {
+  return `https://${owner}.github.io/${repo}/${ROOFTOP_POSTERS_IMAGE_DIR}/${imageFile}`;
 }
 
 export function posterJsonPublicUrl(owner: string, repo: string): string {

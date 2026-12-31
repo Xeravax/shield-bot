@@ -208,6 +208,69 @@ export class PosterCommands {
     }
   }
 
+  @Slash({
+    name: "rooftop-picture",
+    description: "Another picture for a slot, only on the rooftop (tall frames)",
+  })
+  @Guard(
+    PermissionNodeGuardAny("posters.command.set", "dashboard.roles.staff"),
+  )
+  async rooftopPicture(
+    @SlashOption({
+      name: "slot",
+      description: `Poster slot index (0-${POSTERS_MAX_SLOTS - 1})`,
+      required: true,
+      type: ApplicationCommandOptionType.Integer,
+      minValue: 0,
+      maxValue: POSTERS_MAX_SLOTS - 1,
+    })
+    slot: number,
+    @SlashOption({
+      name: "image",
+      description: "Picture (PNG, JPEG, or WebP), best about 2:3. Made to fit 1334x2048.",
+      required: true,
+      type: ApplicationCommandOptionType.Attachment,
+    })
+    image: Attachment,
+    interaction: CommandInteraction,
+  ): Promise<void> {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    if (!interaction.guildId) {
+      await interaction.editReply({
+        content: "❌ This command can only be used in a server.",
+      });
+      return;
+    }
+
+    try {
+      const response = await fetch(image.url);
+      if (!response.ok) {
+        await interaction.editReply({
+          content: `❌ Failed to download attachment (${response.status}).`,
+        });
+        return;
+      }
+      const result = await posterManager.setRooftopPicture({
+        guildId: interaction.guildId,
+        slot,
+        image: Buffer.from(await response.arrayBuffer()),
+        mimeType: image.contentType,
+        updatedBy: interaction.user.id,
+      });
+      await interaction.editReply({
+        content: [
+          `✅ Rooftop picture of slot **${slot}** updated (v${result.manifest.version}). The station keeps its own.`,
+          `Image: ${result.imageUrl}`,
+          result.commitSha ? `Commit: \`${result.commitSha.slice(0, 7)}\`` : "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      });
+    } catch (error: unknown) {
+      await this.replyError(interaction, "updating the rooftop picture", error);
+    }
+  }
+
   @Slash({ name: "disable", description: "Disable a poster slot (keeps JPEG)" })
   @Guard(
     PermissionNodeGuardAny("posters.command.disable", "dashboard.roles.staff"),
