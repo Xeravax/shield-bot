@@ -268,8 +268,9 @@ bot.on("messageCreate", async (message: Message) => {
 });
 
 async function run() {
+  // Skip test files: tsc compiles them too, and vitest throws outside its runner
   await importx(
-    `${dirname(import.meta.url)}/{events,commands,api}/**/*.{ts,js}`,
+    `${dirname(import.meta.url)}/{events,commands,api}/**/!(*.test|*.spec).{ts,js}`,
   );
 
   const env = getEnv();

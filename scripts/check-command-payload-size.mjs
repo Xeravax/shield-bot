@@ -87,7 +87,7 @@ function buildCommandTrees(commands) {
   return trees;
 }
 
-await importx(`${commandsDir}/**/*.js`);
+await importx(`${commandsDir}/**/!(*.test|*.spec).js`);
 
 const commands = MetadataStorage.instance.applicationCommands;
 const trees = buildCommandTrees(commands);

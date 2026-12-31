@@ -12,7 +12,7 @@ const bot = new Client({
   botGuilds: ["1241178553111019522"],
 });
 
-await importx(`${scriptDir}/../build/commands/**/*.js`);
+await importx(`${scriptDir}/../build/commands/**/!(*.test|*.spec).js`);
 
 await bot.build();
 
