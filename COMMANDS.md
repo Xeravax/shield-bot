@@ -88,6 +88,8 @@ Uploads and removals are logged in the "Gallery" thread of the staff log forum (
 - `/phantomcompiler add <user> <reason>` - Staff: enroll a member on the phantom compiler list
 - `/phantomcompiler unenroll` - Remove your enrollment
 
+The VRChat names on this list (never the reasons) go into the v2 file as `phantom`: the station warns with them before the spike ceiling comes down.
+
 ## Dev Commands (Bot Owner)
 - `/eval <code>` - Evaluate JavaScript code for debugging
 - `/dev servers` - List all servers (name, owner, member count)

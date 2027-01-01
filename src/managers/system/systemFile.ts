@@ -67,6 +67,20 @@ export function buildSystemMembers(
   };
 }
 
+/**
+ * Who is on the phantom compiler, by VRChat name: the station warns before the spike ceiling comes down on them. Only the
+ * names. What they wrote about it stays on Discord.
+ */
+export type SystemPhantom = { list: Record<string, 1> };
+
+export function buildSystemPhantom(accounts: Array<{ name: string | null; vrcUserId: string }>): SystemPhantom {
+  const names = accounts.flatMap(({ name, vrcUserId }) => {
+    const known = name?.trim();
+    return known && known !== vrcUserId ? [known] : [];
+  });
+  return { list: Object.fromEntries([...new Set(names)].sort().map((name) => [name, 1 as const])) };
+}
+
 /** The next events, first one first: the schedule in the station. */
 export type SystemEvents = { list: SystemEvent[] };
 
