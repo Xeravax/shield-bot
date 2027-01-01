@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   total: vi.fn(),
   board: vi.fn(),
   users: vi.fn(),
+  enrolled: vi.fn(),
   settings: vi.fn(),
   posterState: vi.fn(),
   posters: vi.fn(),
@@ -17,7 +18,10 @@ vi.mock("../../main.js", () => ({
   bot: { guilds: { cache: mocks.guilds } },
   patrolTimer: { getTopByMonth: mocks.month, getTop: mocks.total },
   prisma: {
-    user: { findMany: mocks.users },
+    // Two questions about users: who the members are, and who is on the phantom compiler.
+    user: {
+      findMany: (query: { where: { discordId?: unknown } }) => (query.where.discordId ? mocks.users : mocks.enrolled)(query),
+    },
     guildSettings: { findUnique: mocks.settings },
     whitelistRole: { findMany: async () => [{ discordRoleId: "media" }] },
     communityPosterState: { findUnique: mocks.posterState },
@@ -116,6 +120,7 @@ describe("loadSystemParts", () => {
     mocks.users.mockImplementation(async ({ where }: { where: { discordId: { in: string[] } } }) =>
       [user("1", "Staffer", true), user("2", "Private", false), user("3", "Visitor", true), user("5", "Admin", null)]
         .filter((u) => where.discordId.in.includes(u.discordId)));
+    mocks.enrolled.mockResolvedValue([]);
     mocks.month.mockResolvedValue([{ userId: "1", totalMs: 120n * 60_000n }, { userId: "2", totalMs: 60_000n }]);
     mocks.total.mockResolvedValue([{ userId: "1", totalMs: 6000n * 60_000n }]);
     mocks.board.mockResolvedValue(board(100));
@@ -239,6 +244,19 @@ describe("loadSystemParts", () => {
         { n: "Host - Title of by hand", s: now + 9 * 3600, e: now + 11 * 3600 },
       ],
     });
+  });
+
+  it("lists everyone in the server who is on the phantom compiler, visitors and alts too, and never why", async () => {
+    const enrolled = (discordId: string, ...names: string[]) => ({
+      discordId,
+      vrchatAccounts: names.map((vrchatUsername, i) => ({ vrchatUsername, vrcUserId: `usr_${discordId}${i}` })),
+    });
+    mocks.enrolled.mockResolvedValue([enrolled("3", "Visitor", "Visitor on Quest"), enrolled("1", "Staffer", "usr_11"), enrolled("9", "Left")]);
+    const { phantom } = await loadSystemParts(gid, "api");
+    expect(phantom).toEqual({ list: { Staffer: 1, Visitor: 1, "Visitor on Quest": 1 } });
+    expect(JSON.stringify(mocks.enrolled.mock.calls[0][0].select)).not.toContain("phantomCompilerReason");
+    mocks.enrolled.mockRejectedValue(new Error("no database"));
+    expect((await loadSystemParts(gid, "api")).phantom).toBe(phantom);
   });
 
   it("has an empty list, not none, when nothing is planned", async () => {

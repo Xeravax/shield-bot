@@ -15,7 +15,14 @@ import { getPatrolLeaderboard } from "../patrol/patrolLeaderboard.js";
 import type { PosterManifest } from "../posters/posterManifest.js";
 import { posterManager } from "../posters/posterManager.js";
 import type { SystemFileChanges } from "./systemCommit.js";
-import { buildSystemEvents, buildSystemMembers, type SystemEvents, type SystemMembers } from "./systemFile.js";
+import {
+  buildSystemEvents,
+  buildSystemMembers,
+  buildSystemPhantom,
+  type SystemEvents,
+  type SystemMembers,
+  type SystemPhantom,
+} from "./systemFile.js";
 
 /** Hours go up every minute for everyone on patrol. Every change makes all players read the whole file again. */
 const HOURS_MS = 10 * 60_000;
@@ -33,6 +40,7 @@ export type SystemParts = {
   leaderboard?: LeaderboardPayload;
   gallery?: GalleryManifest;
   events?: SystemEvents;
+  phantom?: SystemPhantom;
 };
 
 type Hours = {
@@ -187,6 +195,26 @@ async function loadMembers(guild: Guild, hours: Hours): Promise<SystemMembers> {
   );
 }
 
+/** Everyone in this server who enrolled, with all their verified accounts: they feel it on an alt too. */
+async function loadPhantom(guild: Guild): Promise<SystemPhantom> {
+  await ensureGuildMembersFetched(guild);
+  const users = await prisma.user.findMany({
+    where: { vrchatAccounts: { some: { accountType: "MAIN", phantomCompilerReason: { not: null } } } },
+    select: {
+      discordId: true,
+      vrchatAccounts: {
+        where: { accountType: { in: ["MAIN", "ALT"] } },
+        select: { vrchatUsername: true, vrcUserId: true },
+      },
+    },
+  });
+  return buildSystemPhantom(
+    users
+      .filter((user) => guild.members.cache.has(user.discordId))
+      .flatMap((user) => user.vrchatAccounts.map(({ vrchatUsername, vrcUserId }) => ({ name: vrchatUsername, vrcUserId }))),
+  );
+}
+
 async function loadPosters(guildId: string, target: SystemTarget): Promise<PosterManifest | undefined> {
   // getManifest() makes the first posters for a server that has none.
   if (!(await prisma.communityPosterState.findUnique({ where: { guildId }, select: { guildId: true } }))) {
@@ -259,7 +287,7 @@ export async function loadSystemParts(
     await waitAtMost(PATIENCE_MS[target], work);
     return memory[key];
   };
-  const [members, posters, leaderboard, gallery, events] = await Promise.all([
+  const [members, posters, leaderboard, gallery, events, phantom] = await Promise.all([
     attempt("members", async () => loadMembers(guild, await getHours(guildId))),
     attempt("posters", () => loadPosters(guildId, target)),
     attempt("leaderboard", () => loadLeaderboard(guildId)),
@@ -267,6 +295,7 @@ export async function loadSystemParts(
       changes.gallery ??
       galleryManager.getManifest(guildId, target === "api" ? new Date(Date.now() - PAGES_DELAY_MS) : undefined)),
     attempt("events", () => loadEvents(guild)),
+    attempt("phantom", () => loadPhantom(guild)),
   ]);
-  return { members, posters, leaderboard, gallery, events };
+  return { members, posters, leaderboard, gallery, events, phantom };
 }

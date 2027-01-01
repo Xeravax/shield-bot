@@ -8,6 +8,7 @@ import {
   TextDisplayBuilder,
 } from "discord.js";
 import { prisma, patrolTimer, aocPanelManager } from "../main.js";
+import { whitelistManager } from "../managers/whitelist/whitelistManager.js";
 import { loggers } from "./logger.js";
 import { requireVerifiedAccount } from "./verification/requireVerifiedAccount.js";
 
@@ -71,6 +72,8 @@ export async function enrollPhantomCompiler(
     },
   });
 
+  whitelistManager.queueSystemPublish(discordId); // the station warns with this list
+
   return { ok: true, discordId, updated };
 }
 
@@ -102,6 +105,7 @@ export async function unenrollPhantomCompiler(
       phantomCompilerEnrolledAt: null,
     },
   });
+  whitelistManager.queueSystemPublish(discordId);
 
   return { ok: true };
 }
@@ -160,6 +164,7 @@ export function buildPhantomCompilerSelfServicePanel(): ContainerBuilder {
           "",
           "If you use a phantom compiler or have sensory needs staff should know about while on patrol, enroll below.",
           "Your reason is shown on the **AoC panel** when you are on patrol.",
+          "The station gets your VRChat name, **not your reason**, and warns staff before the spike ceiling comes down on you.",
           "",
           "Requires a verified **MAIN** VRChat account.",
         ].join("\n"),
